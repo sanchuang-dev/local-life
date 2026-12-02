@@ -17,12 +17,12 @@ import {
   claimRecipientLabels,
   credentialExpiryText,
   formatRewardDateTime,
-  grantStatusLabels,
   rewardBucketClasses,
   rewardBucketDetail,
-  rewardBucketLabels,
+  rewardStateLabel,
+  grantRecipientText,
+  checkinReasonText,
   rewardBucketOf,
-  rewardReasonText,
 } from './rewardLabels'
 
 type ResidentAuth = ReturnType<typeof useResidentAuth>
@@ -102,9 +102,14 @@ export function RewardProgressCard({
   inviteInvalid: boolean
 }) {
   const [feedback, setFeedback] = useState<Feedback>(null)
-  const [issuedCode, setIssuedCode] = useState<{ code: string; prizeName: string } | null>(null)
+  const [issuedCode, setIssuedCode] = useState<{ code: string; prizeName: string; credentialId: string; userId: string | null } | null>(null)
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle')
   const state = progress.state
+  const userId = auth.session?.user.id ?? null
+  const currentReward = state.status === 'ready' ? state.data.reward : null
+  const ownsGrant = Boolean(userId && currentReward?.grant?.recipientUserId === userId)
+  const usableCode = issuedCode && issuedCode.userId === userId && ownsGrant && currentReward?.grant?.status === 'granted' && currentReward.credential?.id === issuedCode.credentialId && currentReward.credential.status === 'active' ? issuedCode : null
+  const canReplaceCode = ownsGrant && currentReward?.grant?.status === 'granted' && currentReward.unavailableReason === null
 
   const startWechatLogin = () => {
     // Same path as the participation card: save the pre-login activity context,
@@ -124,7 +129,7 @@ export function RewardProgressCard({
     const outcome = await progress.checkIn()
     setFeedback(
       outcome.ok
-        ? { tone: 'success', text: '签到成功，已计入团队进度。' }
+        ? { tone: 'success', text: '签到成功。' }
         : { tone: 'error', text: outcome.message },
     )
   }
@@ -136,20 +141,20 @@ export function RewardProgressCard({
       setFeedback({ tone: 'error', text: outcome.message })
       return
     }
-    setIssuedCode({ code: outcome.result.code, prizeName: outcome.result.grant.prizeName })
+    setIssuedCode({ code: outcome.result.code, prizeName: outcome.result.grant.prizeName, credentialId: outcome.result.credential.id, userId })
     setCopyState('idle')
     setFeedback(
       outcome.result.created
-        ? { tone: 'success', text: '领取成功，凭据码仅在此处显示一次，请截图保存。' }
-        : { tone: 'success', text: '你已领取过该奖励，已为你重新生成凭据码。' },
+        ? { tone: 'success', text: '核销码已生成，请截图保存。' }
+        : { tone: 'success', text: '核销码已更新，旧码失效。' },
     )
   }
 
   const handleCopyCode = async () => {
-    if (!issuedCode) return
+    if (!usableCode) return
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(issuedCode.code)
+        await navigator.clipboard.writeText(usableCode.code)
       } else {
         throw new Error('clipboard unavailable')
       }
@@ -168,7 +173,7 @@ export function RewardProgressCard({
       {state.status === 'unauthenticated' ? (
         <div className="rounded-xl bg-[#f6f8f7] px-3 py-3">
           <p className="text-[12px] leading-5 text-slate-600">
-            登录后查看签到与团队奖励。签到前请先加入三人团。
+            登录后签到、领取团队奖励。
           </p>
           <div className="mt-2.5 flex flex-wrap gap-2">
             {auth.methods?.wechat && typeof navigator !== 'undefined' && isWeChatBrowser(navigator.userAgent) ? (
@@ -193,7 +198,7 @@ export function RewardProgressCard({
           </div>
           {auth.methods && !auth.methods.wechat && !auth.methods.developmentResidentLogin ? (
             <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2.5 text-[11px] leading-5 text-slate-500">
-              微信网页授权暂不可用：未配置公众号 AppID / AppSecret 或授权回调地址，请联系运营人员。
+              微信登录暂不可用，请稍后重试。
             </p>
           ) : null}
           {auth.error ? (
@@ -226,8 +231,8 @@ export function RewardProgressCard({
                 </p>
                 <p className="mt-1 text-[11px] leading-[18px] text-slate-500">
                   {state.data.checkin.checkinWindow
-                    ? `签到窗口 ${formatRewardDateTime(state.data.checkin.checkinWindow.opensAt)} 至 ${formatRewardDateTime(state.data.checkin.checkinWindow.closesAt)}`
-                    : '本活动尚未配置正式签到窗口。'}
+                    ? `签到时间 ${formatRewardDateTime(state.data.checkin.checkinWindow.opensAt)} 至 ${formatRewardDateTime(state.data.checkin.checkinWindow.closesAt)}`
+                    : '签到暂未开放。'}
                 </p>
               </div>
               {state.data.checkin.countsForReward ? (
@@ -246,32 +251,16 @@ export function RewardProgressCard({
             </div>
 
             {state.data.checkin.checkin ? (
-              <div className="mt-2.5 rounded-xl bg-[#f4f9f6] px-3 py-2.5">
-                <p className="text-[12px] font-semibold leading-5 text-[#225c4c]">
-                  {state.data.checkin.countsForReward
-                    ? '已计入团队进度。'
-                    : '签到记录暂未计入团队进度。'}
-                </p>
-                <p className="mt-1 text-[11px] leading-[18px] text-slate-500">
-                  签到时间 {formatRewardDateTime(state.data.checkin.checkin.checkedInAt)}
-                  {state.data.checkin.checkin.verifiedAt
-                    ? ` · 核验时间 ${formatRewardDateTime(state.data.checkin.checkin.verifiedAt)}`
-                    : ''}
-                </p>
-              </div>
-            ) : (
-              <p className="mt-2.5 text-[12px] leading-5 text-slate-600">
-                {state.data.checkin.available
-                  ? '在签到时间内即可签到。'
-                  : rewardReasonText(state.data.checkin.unavailableReason)}
-              </p>
-            )}
+              <p className="mt-2 text-[12px] text-slate-500">签到于 {formatRewardDateTime(state.data.checkin.checkin.checkedInAt)}</p>
+            ) : !state.data.checkin.available ? (
+              <p className="mt-2 text-[12px] leading-5 text-slate-600">{checkinReasonText(state.data.checkin.unavailableReason)}</p>
+            ) : null}
 
-            {!state.data.checkin.checkin ? (
+            {!state.data.checkin.checkin && state.data.checkin.available ? (
               <button
                 type="button"
                 onClick={() => void handleCheckIn()}
-                disabled={!state.data.checkin.available || progress.busy === 'checkin'}
+                disabled={progress.busy !== null}
                 className={`${primaryButton} mt-3`}
               >
                 <CheckCircle2 size={17} aria-hidden="true" />
@@ -283,20 +272,20 @@ export function RewardProgressCard({
 
           {/* ---------------------------- Team reward ---------------------------- */}
           <section className="border-t border-slate-100 pt-4">
-            <p className="flex items-center gap-1.5 text-[14px] font-bold text-slate-800">
-              <Gift size={15} className="shrink-0 text-teal-700" aria-hidden="true" />
-              团队奖励
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-[14px] font-bold text-slate-800"><Gift size={15} className="shrink-0 text-teal-700" aria-hidden="true" />团队奖励</p>
+              <button type="button" onClick={progress.refresh} disabled={progress.busy !== null} className="inline-flex min-h-11 items-center gap-1 text-[12px] text-teal-700"><RefreshCw size={14} aria-hidden="true" />刷新进度</button>
+            </div>
 
             {state.data.gate?.kind === 'no_team' ? (
               <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2.5 text-[12px] leading-5 text-slate-600">
-                你还没有加入三人团，暂不满足奖励条件。成团后可以查看签到与奖励进度。
+                请先加入三人团。
               </p>
             ) : null}
 
             {state.data.gate?.kind === 'plan_missing' ? (
               <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2.5 text-[12px] leading-5 text-slate-600">
-                本活动暂未开放奖励领取。
+                奖励暂未开放。
               </p>
             ) : null}
 
@@ -335,7 +324,7 @@ export function RewardProgressCard({
                   </div>
                   <div>
                     <div className="flex items-baseline justify-between gap-3">
-                      <dt className="text-[12px] font-semibold text-slate-600">有效签到</dt>
+                      <dt className="text-[12px] font-semibold text-slate-600">团队签到</dt>
                       <dd className="text-[12px] font-bold text-slate-800">
                         {state.data.reward.requirement.checkinsValid}/3
                         {state.data.reward.requirement.checkinsSatisfied ? (
@@ -355,20 +344,17 @@ export function RewardProgressCard({
                   </div>
                 </dl>
 
-                <p className="mt-2 text-[11px] leading-[18px] text-slate-500">
-                  三名团员签到后即可达标。
-                </p>
 
                 {state.data.reward.grant || state.data.reward.credential ? (
                   <div className="mt-3 rounded-xl border border-slate-100 bg-[#fbfdfc] px-3 py-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-[12px] font-bold text-slate-800">我的奖励凭据</p>
+                      <p className="text-[12px] font-bold text-slate-800">团队奖励状态</p>
                       <span
                         className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
                           rewardBucketClasses[rewardBucketOf(state.data.reward)]
                         }`}
                       >
-                        {rewardBucketLabels[rewardBucketOf(state.data.reward)]}
+                        {rewardStateLabel(state.data.reward)}
                       </span>
                     </div>
                     <p className="mt-1 text-[11px] leading-[18px] text-slate-500">
@@ -386,25 +372,22 @@ export function RewardProgressCard({
                       </p>
                     ) : null}
                     {state.data.reward.grant ? (
-                      <p className="mt-0.5 text-[11px] leading-[18px] text-slate-400">
-                        {grantStatusLabels[state.data.reward.grant.status]} · 发放于{' '}
-                        {formatRewardDateTime(state.data.reward.grant.grantedAt)}
-                      </p>
+                      <p className="mt-1 text-[12px] text-slate-600">领取人：{grantRecipientText(state.data.reward.grant)}</p>
                     ) : null}
                   </div>
                 ) : null}
 
-                {issuedCode ? (
+                {usableCode ? (
                   <div className="mt-3 rounded-xl border border-teal-200 bg-[#eef8f3] px-3 py-3">
                     <p className="flex items-center gap-1.5 text-[12px] font-bold text-[#225c4c]">
                       <ShieldCheck size={14} aria-hidden="true" />
-                      {issuedCode.prizeName} · 核销凭据码
+                      {usableCode.prizeName} · 核销凭据码
                     </p>
                     <p className="mt-1.5 select-all break-all font-mono text-[20px] font-bold tracking-[0.18em] text-[#195B4C]">
-                      {issuedCode.code}
+                      {usableCode.code}
                     </p>
                     <p className="mt-1 text-[11px] leading-[18px] text-[#52786c]">
-                      仅在本次显示，请截图保存。到活动现场由工作人员核销，核销后不可重复使用。
+                      截图保存，到现场出示核销码领取礼品。
                     </p>
                     <button
                       type="button"
@@ -412,25 +395,25 @@ export function RewardProgressCard({
                       className={`${secondaryButton} mt-2 w-full`}
                     >
                       <Copy size={14} aria-hidden="true" />
-                      {copyState === 'copied' ? '已复制' : '复制凭据码'}
+                      {copyState === 'copied' ? '已复制' : '复制核销码'}
                     </button>
                     {copyState === 'error' ? (
                       <p className="mt-1 text-[11px] leading-5 text-rose-600">
-                        复制失败，请长按上面的凭据码手动复制。
+                        复制失败，请长按核销码复制。
                       </p>
                     ) : null}
                   </div>
                 ) : null}
 
-                {state.data.reward.eligible && !state.data.reward.grant ? (
+                {state.data.reward.claimableByMe && !state.data.reward.grant ? (
                   <button
                     type="button"
                     onClick={() => void handleClaim()}
-                    disabled={!state.data.reward.claimableByMe || progress.busy === 'claim'}
+                    disabled={progress.busy !== null}
                     className={`${primaryButton} mt-3`}
                   >
                     <Gift size={17} aria-hidden="true" />
-                    {progress.busy === 'claim' ? '领取中…' : '领取奖励凭据'}
+                    {progress.busy === 'claim' ? '领取中…' : '领取核销码'}
                   </button>
                 ) : null}
 
@@ -439,14 +422,20 @@ export function RewardProgressCard({
                 !state.data.reward.claimableByMe ? (
                   <p className="mt-2 rounded-xl bg-[#fff7ec] px-3 py-2 text-[11px] leading-[18px] text-[#8a6132]">
                     {state.data.reward.reward.claimRecipient === 'leader'
-                      ? '按本活动规则，只有队长可以领取该团队奖励。'
-                      : '当前账号不可以领取该团队奖励，请联系队长或现场工作人员。'}
+                      ? '请队长领取。'
+                      : '请由有领取资格的团员领取。'}
                   </p>
                 ) : null}
 
-                {!state.data.reward.eligible ? (
+                {canReplaceCode && !usableCode ? (
+                  <button type="button" onClick={() => void handleClaim()} disabled={progress.busy !== null} className={`${secondaryButton} mt-3 w-full`}>
+                    {progress.busy === 'claim' ? '处理中…' : '重新获取核销码'}
+                  </button>
+                ) : null}
+
+                {!state.data.reward.eligible && !state.data.reward.grant ? (
                   <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-[18px] text-slate-600">
-                    {rewardReasonText(state.data.reward.unavailableReason)}
+                    {rewardBucketDetail(state.data.reward)}
                   </p>
                 ) : null}
               </>

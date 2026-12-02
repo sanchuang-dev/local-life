@@ -46,7 +46,7 @@ const CHECKIN_REASON_TEXT: Record<string, string> = {
   reward_plan_not_configured: '本活动尚未配置正式奖励计划，签到入口暂未开放。',
   activity_not_published: '活动尚未发布，暂不可签到。',
   activity_ended: '活动已结束，签到入口已关闭。',
-  checkin_window_not_open: '签到尚未开始，请在签到窗口内到场签到。',
+  checkin_window_not_open: '签到尚未开始。',
   checkin_window_closed: '签到窗口已关闭。',
   not_a_team_member: '你还没有加入三人团，加入团队后才能签到。',
   already_checked_in: '本场活动你已签到。',
@@ -65,8 +65,8 @@ const REWARD_REASON_TEXT: Record<string, string> = {
   activity_not_published: '活动尚未发布，奖励暂不可领取。',
   activity_ended: '活动已结束，奖励暂不可领取。',
   team_missing: '你还没有组建或加入三人团，暂不满足奖励条件。',
-  team_incomplete: '团队还未坐满 3 人，暂不满足奖励条件。',
-  checkin_incomplete: '团队有效签到不足 3 条，暂不满足奖励条件。',
+  team_incomplete: '团队尚未满 3 人。',
+  checkin_incomplete: '还有团员未签到。',
   checkin_not_verified: '签到记录不可用。',
   stock_exhausted: '奖品库存已发放完，暂不可领取。',
   budget_exhausted: '活动奖励预算已用完，暂不可领取。',
@@ -84,8 +84,8 @@ export const claimRecipientLabels = {
 } as const
 
 export const grantStatusLabels: Record<RewardGrantStatus, string> = {
-  granted: '待领取',
-  redeemed: '已核销',
+  granted: '待领礼品',
+  redeemed: '已领取',
   revoked: '已撤销',
   expired: '已过期',
   disputed: '争议中',
@@ -151,6 +151,17 @@ export function rewardBucketOf(
   return reward.eligible ? 'claimable' : 'pending'
 }
 
+/** A display state, not a new eligibility rule. Wallet filters retain their existing buckets. */
+export function rewardStateLabel(reward: Pick<TeamRewardState, 'eligible' | 'claimableByMe' | 'grant' | 'credential'>): string {
+  const bucket = rewardBucketOf(reward)
+  if (bucket === 'redeemed') return '已领取'
+  if (bucket === 'claimable') {
+    if (reward.grant?.status === 'granted') return '待领礼品'
+    return reward.claimableByMe ? '可领取' : '已达标'
+  }
+  return rewardBucketLabels[bucket]
+}
+
 /** Why a bucket entry is in that bucket, using only server facts. */
 export function rewardBucketDetail(
   reward: Pick<TeamRewardState, 'eligible' | 'claimableByMe' | 'grant' | 'credential' | 'unavailableReason' | 'requirement'>,
@@ -160,7 +171,7 @@ export function rewardBucketDetail(
   const credential = reward.credential
 
   if (bucket === 'disputed') {
-    return '该笔奖励存在争议，已暂停核销，请到活动现场联系工作人员。'
+    return '奖励存在争议，请联系工作人员。'
   }
   if (bucket === 'void') {
     if (grant?.status === 'revoked') return '该笔奖励已被工作人员撤销。'
@@ -173,7 +184,7 @@ export function rewardBucketDetail(
   }
   if (bucket === 'redeemed') {
     const at = grant?.redeemedAt ?? credential?.redeemedAt ?? null
-    return at ? `已于 ${formatRewardDateTime(at)} 在活动现场核销。` : '已在活动现场核销。'
+    return at ? `已于 ${formatRewardDateTime(at)} 领取礼品。` : '礼品已领取。'
   }
   if (bucket === 'claimable') {
     if (grant?.status === 'granted' || credential?.status === 'active') {
@@ -182,16 +193,16 @@ export function rewardBucketDetail(
         ? `凭据待现场核销，有效期至 ${formatRewardDateTime(expiresAt)}。`
         : '凭据待现场核销。'
     }
-    if (reward.claimableByMe) return '团队已达标，可以立即领取奖励凭据。'
-    return '团队已达标，但按规则只有队长可以领取。'
+    if (reward.claimableByMe) return '团队已达标，可以领取核销码。'
+    return '团队已达标，请队长领取。'
   }
   // pending: explain with the requirement counts, which are real numbers.
   const requirement = reward.requirement
   if (requirement && !requirement.seatsSatisfied) {
-    return `团队已加入 ${requirement.seatsFilled}/3 人，坐满 3 人后才计入奖励资格。`
+    return `还差 ${requirement.seatsRequired - requirement.seatsFilled} 人成团。`
   }
   if (requirement && !requirement.checkinsSatisfied) {
-    return `团队签到 ${requirement.checkinsValid}/3 人`
+    return `还差 ${requirement.checkinsRequired - requirement.checkinsValid} 人签到。`
   }
   return rewardReasonText(reward.unavailableReason)
 }
@@ -199,11 +210,12 @@ export function rewardBucketDetail(
 /** Short label for a credential's remaining life, used on the code card. */
 export function credentialExpiryText(credential: ActivityRewardCredential): string {
   if (credential.status === 'redeemed') {
-    return `已于 ${formatRewardDateTime(credential.redeemedAt)} 核销`
+    return `已于 ${formatRewardDateTime(credential.redeemedAt)} 领取`
   }
   if (credential.status === 'expired') {
     return `已于 ${formatRewardDateTime(credential.expiresAt)} 过期`
   }
+  if (credential.status === 'revoked' || credential.status === 'superseded') return '核销码已失效'
   return `有效期至 ${formatRewardDateTime(credential.expiresAt)}`
 }
 
@@ -212,7 +224,7 @@ export function grantRecipientText(grant: ActivityRewardGrant): string {
   if (grant.recipientRole === 'leader' && grant.recipientDisplayName) {
     return `队长 ${grant.recipientDisplayName}`
   }
-  return '团队成员共享'
+  return grant.recipientDisplayName ?? '团员'
 }
 
 /** Normalises a code typed by staff: uppercase, no spaces, no ambiguous chars. */

@@ -109,8 +109,12 @@ export function useRewardProgress({
     let active = true
     const controller = new AbortController()
 
-    const load = async () => {
-      setState({ status: 'loading' })
+    let reading = false
+    let shouldPoll = false
+    const load = async (initial = false) => {
+      if (reading || inFlight.current) return
+      reading = true
+      if (initial) setState({ status: 'loading' })
       try {
         const [checkin, reward] = await Promise.all([
           getCheckinState(activityId, controller.signal),
@@ -120,7 +124,8 @@ export function useRewardProgress({
             throw cause
           }),
         ])
-        if (!active) return
+        if (!active || inFlight.current) return
+        shouldPoll = Boolean(reward?.planConfigured && (reward.grant?.status === 'granted' || (!reward.grant && (reward.unavailableReason === 'checkin_incomplete' || reward.unavailableReason === 'team_incomplete'))))
         setState({
           status: 'ready',
           data: {
@@ -134,7 +139,7 @@ export function useRewardProgress({
           },
         })
       } catch (cause) {
-        if (!active || controller.signal.aborted) return
+        if (!active || controller.signal.aborted || inFlight.current) return
         if (notAuthenticated(cause)) {
           setState({ status: 'unauthenticated' })
           return
@@ -143,14 +148,27 @@ export function useRewardProgress({
           status: 'error',
           message: cause instanceof Error ? cause.message : '暂时无法读取签到与奖励状态',
         })
+      } finally {
+        reading = false
       }
     }
 
-    void load()
+    void load(true)
+    // Other team members can check in on another phone. Poll only while a
+    // relevant unfinished team/grant is visible; foregrounding also refreshes.
+    const foreground = () => {
+      if (document.visibilityState === 'visible') void load()
+    }
+    const timer = window.setInterval(() => {
+      if (shouldPoll && document.visibilityState === 'visible') void load()
+    }, 15000)
+    document.addEventListener('visibilitychange', foreground)
 
     return () => {
       active = false
       controller.abort()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', foreground)
     }
   }, [activityId, sessionKey, authLoading, reloadToken])
 

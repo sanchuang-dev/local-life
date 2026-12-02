@@ -305,7 +305,7 @@ describe('ActivityCheckinPage real data', () => {
     renderPage(ADMIN_SESSION)
 
     expect(await screen.findByText('该活动未配置奖励计划')).toBeTruthy()
-    expect(screen.getByText(/不会回退读取活动表里的可变字段/)).toBeTruthy()
+    expect(screen.getByText('本活动未开放签到奖励。')).toBeTruthy()
     // No fabricated statistics for an activity that has no plan.
     expect(screen.queryByText('冻结的奖励计划')).toBeNull()
     expect(screen.queryByText('有效签到')).toBeNull()
