@@ -552,7 +552,7 @@ export function DataPanel<
   return (
     <section className={'panel-surface data-panel' + (fillRemainingHeight ? ' data-panel--fill' : '')} aria-label={label}>
       <div className="panel-toolbar-row data-panel-toolbar-row">
-        <Form<Filters>
+        {filters.length > 0 ? <Form<Filters>
           form={quickForm}
           className="panel-toolbar data-panel-form"
           layout="inline"
@@ -602,7 +602,7 @@ export function DataPanel<
               ))}
             </div>
           ) : null}
-        </Form>
+        </Form> : null}
         <div className="panel-action data-panel-tools">
           <Space size={8} wrap>
             {toolbarExtra}

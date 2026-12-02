@@ -17,6 +17,7 @@ import { ProductsPage } from '../pages/ProductsPage'
 import { ExternalOffersPage } from '../pages/ExternalOffersPage'
 import { SettlementsPage } from '../pages/SettlementsPage'
 import { ReconciliationPage } from '../pages/ReconciliationPage'
+import { PaymentReconciliationPage } from '../pages/PaymentReconciliationPage'
 import { UsersPage } from '../pages/UsersPage'
 import { SystemInfoPage } from '../pages/SystemInfoPage'
 import { WechatSettingsPage } from '../pages/WechatSettingsPage'
@@ -67,6 +68,7 @@ export const routes: RouteObject[] = [
       { path: 'performance', element: <PerformancePage /> },
       { path: 'performance/ledger', element: <LedgerPage /> },
       { path: 'reconciliation', element: <ReconciliationPage /> },
+      { path: 'reconciliation/payments', element: <PaymentReconciliationPage /> },
       { path: 'settlements', element: <SettlementsPage /> },
       { path: 'communities', element: <CommunitiesRoute /> },
       { path: 'system/access', element: <StaffAccessRoute /> },

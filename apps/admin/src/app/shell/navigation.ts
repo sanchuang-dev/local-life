@@ -147,8 +147,16 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         roles: ['admin', 'operator'],
       },
       {
+        key: '/reconciliation/payments',
+        label: '支付异常核查',
+        description: '按支付单核查本地支付、订单与账本差异，筛选、查看详情及导出 CSV。',
+        status: 'ready',
+        planned: [],
+        roles: ['admin', 'operator'],
+      },
+      {
         key: '/reconciliation',
-        label: '经营对账',
+        label: '对账批次',
         description: '按业务日期间创建并锁定对账批次、核对差异与锁后补录，导出带审计的账面明细 CSV。',
         status: 'ready',
         planned: [],

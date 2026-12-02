@@ -95,8 +95,9 @@ describe('PAY-09 Admin payment reconciliation panel', () => {
     expect(await screen.findByText('PAY-ABCDEF0123456789ABCDEF012345')).toBeTruthy()
     expect(screen.getByText('已支付未形成订单完成')).toBeTruthy()
     expect(screen.getByText('Mock · 仅测试')).toBeTruthy()
-    expect(screen.getByText('未核实')).toBeTruthy()
-    expect(screen.getByText(/本地对账不等于微信渠道或银行账单核对/)).toBeTruthy()
+    expect(screen.getByRole('region', { name: '支付核查列表' })).toBeTruthy()
+    expect(screen.queryByText('银行')).toBeNull()
+    expect(screen.getByText('核查口径')).toBeTruthy()
     expect(vi.mocked(listPaymentReconciliation).mock.calls[0]?.[0]).toMatchObject({
       status: 'difference', source: 'all', page: 1, pageSize: 20,
     })
