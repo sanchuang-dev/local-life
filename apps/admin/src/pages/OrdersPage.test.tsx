@@ -1099,7 +1099,7 @@ describe('OrdersPage payment section (PAY-08)', () => {
     fireEvent.click(await screen.findByRole('button', { name: '详情' }))
 
     expect(await screen.findByText('收款凭据与业绩归属')).toBeTruthy()
-    expect(screen.getByText(/BANK-4821/)).toBeTruthy()
+    expect(screen.getAllByText(/BANK-4821/).length).toBeGreaterThan(0)
     expect(screen.getByText('线下实收 ¥39.80')).toBeTruthy()
     expect(screen.getByText('未发起在线支付。')).toBeTruthy()
     expect(screen.queryByText('模拟支付/测试')).toBeNull()
@@ -1237,6 +1237,8 @@ describe('OrdersPage payment section (PAY-08)', () => {
 describe('PAY-14 manual payment boundary', () => {
   it('blocks human verification when the server refuses manual payment', async () => {
     const paymentSection = mockOnlinePaymentSection()
+    paymentSection.online.completion = null
+    paymentSection.online.intents = paymentSection.online.intents.map(intent => ({ ...intent, status: 'confirming', paidAt: null }))
     stubOrderApi([communitiesRoute(), ordersRoute([summary({ status: 'pending_review' })]),
       [`/api/admin/local-orders/${ORDER_ID}`, () => json(detail({ status: 'pending_review', paymentSection }))]])
     renderPage(ADMIN_SESSION)

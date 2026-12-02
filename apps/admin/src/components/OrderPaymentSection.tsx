@@ -33,7 +33,7 @@ const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
 
 const CHANNEL_LABELS = {
   mock: '模拟渠道',
-  wechat_jsapi: '微信 JSAPI',
+  wechat_jsapi: '微信支付',
 } as const
 
 const EVENT_LABELS: Record<string, string> = {
@@ -231,6 +231,7 @@ export function OrderPaymentSection({ order }: { order: AdminLocalOrderDetail })
   const hasCompletion = section.online.completion !== null
   const hasOnlineReceipts = section.online.ledgerReceipts.length > 0
   const hasManualReceipts = section.manual.receipts.length > 0
+  const latestIntent = section.online.intents.at(-1)
   const hasConflict =
     section.online.conflicts.length > 0 || section.online.reviewExceptions.length > 0
 
@@ -261,7 +262,16 @@ export function OrderPaymentSection({ order }: { order: AdminLocalOrderDetail })
         <Typography.Text type="secondary">未发起在线支付。</Typography.Text>
       ) : null}
       {hasManualReceipts ? (
-        <Typography.Text>线下实收 {formatPrice(section.receiptTotals.manualReceivedCents)}</Typography.Text>
+        <Space orientation="vertical" size={4}>
+          <Typography.Text>线下实收 {formatPrice(section.receiptTotals.manualReceivedCents)}</Typography.Text>
+          {section.manual.receipts.map(receipt => (
+            <Space key={receipt.entryId} wrap size={6}>
+              <span>{receipt.evidenceKind === 'bank_transfer' ? '银行转账' : '人工收据'} · {receipt.evidenceRef ?? '—'}</span>
+              <span>{formatPrice(receipt.amountCents)}</span>
+              {receipt.reversal ? <Tag color="red">已冲正 {formatPrice(receipt.reversal.amountCents)}</Tag> : null}
+            </Space>
+          ))}
+        </Space>
       ) : null}
 
       {(hasIntent || hasCompletion || hasOnlineReceipts) ? (
@@ -272,8 +282,15 @@ export function OrderPaymentSection({ order }: { order: AdminLocalOrderDetail })
             <Tag color="purple">含模拟支付（仅测试）</Tag>
           ) : null}
         </Space>
-
-
+        {!hasCompletion && latestIntent ? (
+          <Space wrap size={6}>
+            <Tag color={PAYMENT_STATUS_LABELS[latestIntent.status] === '待支付' ? 'blue' : 'gold'}>
+              {PAYMENT_STATUS_LABELS[latestIntent.status]}
+            </Tag>
+            <span>{latestIntent.channel ? CHANNEL_LABELS[latestIntent.channel] : '零元券单'}</span>
+            <span>应付 {formatPrice(latestIntent.netPayableCents)}</span>
+          </Space>
+        ) : null}
         {hasCompletion && section.online.completion ? (
           <div className="local-payment-completion" aria-label="在线交易完成事实">
             <Space wrap size={6}>
