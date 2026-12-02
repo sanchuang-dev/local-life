@@ -757,7 +757,7 @@ describe('OrdersPage handling', () => {
 
     renderPage(ADMIN_SESSION)
 
-    fireEvent.click(await screen.findByRole('button', { name: '人工核验' }))
+    fireEvent.click(await screen.findByRole('button', { name: '详情' }))
     expect(await screen.findByText('运营人工核验')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: '确认人工核验通过' }))
@@ -809,7 +809,7 @@ describe('OrdersPage handling', () => {
 
     renderPage(ADMIN_SESSION)
 
-    fireEvent.click(await screen.findByRole('button', { name: '人工核验' }))
+    fireEvent.click(await screen.findByRole('button', { name: '详情' }))
     fireEvent.change(await screen.findByLabelText('核验备注'), {
       target: { value: '已电话与居民核对' },
     })
@@ -833,7 +833,7 @@ describe('OrdersPage handling', () => {
 
     renderPage(ADMIN_SESSION)
 
-    fireEvent.click(await screen.findByRole('button', { name: '人工核验' }))
+    fireEvent.click(await screen.findByRole('button', { name: '详情' }))
     expect(await screen.findByText('运营人工核验')).toBeTruthy()
     // Only the review box may produce `verified`; the status buttons stop at
     // 提交核验, and no button says 通过/完成 without 人工核验 in its label.
@@ -1092,6 +1092,16 @@ describe('OrdersPage payment section (PAY-08)', () => {
       communitiesRoute(),
       ordersRoute([summary({ status: 'verified' })]),
       [`/api/admin/local-orders/${ORDER_ID}`, () => json(manual)],
+      ['/api/admin/ledger/orders/', () => json(receiptEvidence({
+        orderStatus: 'verified', status: 'evidence_recorded', blockingReasons: [],
+        payment: {
+          entryId: RECEIPT_ENTRY_ID, amountCents: 3980,
+          receivedAt: '2026-11-05T04:00:00.000Z', evidenceKind: 'bank_transfer',
+          evidenceRef: 'BANK-4821', recordedByStaffId: STAFF_ID,
+          attribution: { state: 'attributed', staffId: GRID_ID, communityId: COMMUNITY_A.id, basis: 'confirmed_fact' },
+          reversedEntryId: null, confirmation: null,
+        },
+      }))],
     ])
 
     renderPage(ADMIN_SESSION)
@@ -1099,7 +1109,7 @@ describe('OrdersPage payment section (PAY-08)', () => {
     fireEvent.click(await screen.findByRole('button', { name: '详情' }))
 
     expect(await screen.findByText('收款凭据与业绩归属')).toBeTruthy()
-    expect(screen.getAllByText(/BANK-4821/).length).toBeGreaterThan(0)
+    expect(await screen.findByText('BANK-4821')).toBeTruthy()
     expect(screen.getByText('线下实收 ¥39.80')).toBeTruthy()
     expect(screen.getByText('未发起在线支付。')).toBeTruthy()
     expect(screen.queryByText('模拟支付/测试')).toBeNull()
@@ -1243,9 +1253,10 @@ describe('PAY-14 manual payment boundary', () => {
       [`/api/admin/local-orders/${ORDER_ID}`, () => json(detail({ status: 'pending_review', paymentSection }))]])
     renderPage(ADMIN_SESSION)
     fireEvent.click(await screen.findByRole('button', { name: '详情' }))
-    const verify = await screen.findByRole('button', { name: '确认人工核验通过' })
-    expect((verify as HTMLButtonElement).disabled).toBe(true)
+    expect(await screen.findByText('付款状态未确认或存在支付异常，暂勿人工处理。')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '确认人工核验通过' })).toBeNull()
     expect(screen.queryByRole('region', { name: '收款凭据与业绩归属' })).toBeNull()
-    expect(screen.getByRole('button', { name: '驳回' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '驳回' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '取消订单' })).toBeNull()
   })
 })

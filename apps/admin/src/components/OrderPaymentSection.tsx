@@ -264,13 +264,7 @@ export function OrderPaymentSection({ order }: { order: AdminLocalOrderDetail })
       {hasManualReceipts ? (
         <Space orientation="vertical" size={4}>
           <Typography.Text>线下实收 {formatPrice(section.receiptTotals.manualReceivedCents)}</Typography.Text>
-          {section.manual.receipts.map(receipt => (
-            <Space key={receipt.entryId} wrap size={6}>
-              <span>{receipt.evidenceKind === 'bank_transfer' ? '银行转账' : '人工收据'} · {receipt.evidenceRef ?? '—'}</span>
-              <span>{formatPrice(receipt.amountCents)}</span>
-              {receipt.reversal ? <Tag color="red">已冲正 {formatPrice(receipt.reversal.amountCents)}</Tag> : null}
-            </Space>
-          ))}
+
         </Space>
       ) : null}
 

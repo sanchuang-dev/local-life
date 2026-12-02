@@ -2,7 +2,6 @@ import {
   Alert,
   Button,
   Descriptions,
-  Empty,
   Input,
   InputNumber,
   Select,
@@ -39,7 +38,7 @@ function statusLabel(state: LedgerOrderEvidence['status']): string {
     case 'amount_mismatch': return '金额不一致，待核对'
     case 'reversed': return '收款已冲正'
     case 'pending_attribution': return '凭据已登记，业绩待确认'
-    case 'evidence_recorded': return '收款证据已登记（非银行核验）'
+    case 'evidence_recorded': return '已登记收款凭据'
   }
 }
 
@@ -219,7 +218,7 @@ export function OrderReceiptSection({
               <Alert
                 type="warning"
                 showIcon
-                title="仍需处理"
+                title="待处理"
                 description={evidence.blockingReasons.join('；')}
               />
             ) : null}
@@ -265,16 +264,7 @@ export function OrderReceiptSection({
                   </Typography.Text>
                 </Descriptions.Item>
               </Descriptions>
-            ) : (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  evidence.status === 'coupon_only_verified'
-                    ? '本单全额用券、实收现金 0 元，已通过业务核验'
-                    : '该订单没有关联的实收凭据，不能视为已付款'
-                }
-              />
-            )}
+            ) : null}
 
             {!readOnly && evidence.canRecord ? (
               <div aria-label="登记真实收款凭据">

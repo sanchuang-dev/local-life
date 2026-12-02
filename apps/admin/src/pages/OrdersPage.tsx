@@ -383,15 +383,15 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
     setRejectError(null)
   }
 
-  const allowedTransitions = detail
+  const manualAllowed = detail?.paymentSection.manualPaymentAllowed === true
+  const allowedTransitions = detail && manualAllowed
     ? LOCAL_ORDER_STATUS_TRANSITIONS[detail.status].filter(
-        (status): status is LocalOrderTransitionStatus => status !== 'verified' &&
-          (status !== 'pending_review' || detail.paymentSection.manualPaymentAllowed === true),
+        (status): status is LocalOrderTransitionStatus => status !== 'verified',
       )
     : []
 
   const performTransition = async (status: LocalOrderTransitionStatus, note?: string) => {
-    if (!detail) return
+    if (!detail || detail.paymentSection.manualPaymentAllowed !== true) return
     setTransitioning(true)
     setActionError(null)
     try {
@@ -417,7 +417,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
   }
 
   const requestTransition = (status: LocalOrderTransitionStatus) => {
-    if (!detail) return
+    if (!detail || detail.paymentSection.manualPaymentAllowed !== true) return
     if (status === 'rejected') {
       // A rejection needs a written reason, so it gets an inline box in the
       // drawer instead of a confirm dialog: the field and the submit button are
@@ -455,7 +455,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
   }
 
   const performReview = async (decision: 'verify' | 'reject') => {
-    if (!detail || (decision === 'verify' && detail.paymentSection.manualPaymentAllowed !== true)) return
+    if (!detail || detail.paymentSection.manualPaymentAllowed !== true) return
     const note = reviewNote.trim()
     if (note.length < 2) {
       setReviewError('核验备注必填（至少 2 个字符）；驳回时必须写明原因。')
@@ -539,7 +539,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
       title: '支付',
       render: (_value, row) => {
         if (!row.payment) {
-          return <Typography.Text type="secondary">{row.status === 'verified' ? '人工核验' : '未发起支付'}</Typography.Text>
+          return <Typography.Text type="secondary">未发起在线支付</Typography.Text>
         }
         const payment = row.payment
         // `channel === null` is exactly the PAY-05 zero-amount completion path:
@@ -613,13 +613,12 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
       label: '渠道交易号',
       kind: 'text',
       advanced: true,
-      placeholder: '完整渠道交易号（服务端精确匹配）',
+      placeholder: '完整渠道交易号',
     },
     { key: 'orderDate', label: '登记日期', kind: 'dateRange', advanced: true },
   ]
 
-  const manualAllowed = detail?.paymentSection.manualPaymentAllowed === true
-  const canReview = detail?.status === 'pending_review'
+  const canReview = manualAllowed && detail?.status === 'pending_review'
   const showManualReceipt = detail !== null && (detail.paymentSection.manual.receipts.length > 0 ||
     (manualAllowed && detail.status === 'verified'))
 
@@ -627,7 +626,6 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
     <div className="page">
       <PageHeader
         title="订单管理"
-        description="查看订单、付款与处理进度。"
       />
 
       <div className="page-stack">
@@ -686,9 +684,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
           }
           rowActions={(row) => [
             { key: 'detail', label: '详情', onClick: () => void loadDetail(row.id) },
-            ...(row.status === 'pending_review' && (!row.payment || ['closed', 'failed'].includes(row.payment.status))
-              ? [{ key: 'review', label: '人工核验', onClick: () => void loadDetail(row.id) }]
-              : []),
+
           ]}
           renderCard={(row) => (
             <Space orientation="vertical" size={4} style={{ width: '100%' }}>
@@ -706,7 +702,11 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
                 {formatPrice(row.snapshot.totalCents)}
               </Typography.Text>
               <Typography.Text type="secondary">
-                {row.payment ? (row.payment.channel === null ? '零元券单' : CHANNEL_LABELS[row.payment.channel]) + ' · ' + PAYMENT_STATUS_META[row.payment.status].label : '未发起支付'}
+                {row.payment
+                  ? row.payment.channel === null
+                    ? '零元券单已完成（无现金）'
+                    : `${CHANNEL_LABELS[row.payment.channel]} · ${PAYMENT_STATUS_META[row.payment.status].label}${row.payment.simulated ? '（测试）' : ''}`
+                  : '未发起在线支付'}
               </Typography.Text>
               <Typography.Text type="secondary">
                 {RECORD_SOURCE_META[row.recordSource]} · {formatDateTime(row.createdAt)}
@@ -810,6 +810,10 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
             </section>
 
             <OrderPaymentSection order={detail} />
+            {!manualAllowed && ['registered', 'processing', 'pending_review'].includes(detail.status) ? (
+              <Alert type="warning" showIcon title="付款状态未确认或存在支付异常，暂勿人工处理。"
+                action={<Button size="small" onClick={() => void loadDetail(detail.id, true)}>刷新订单</Button>} />
+            ) : null}
 
             {allowedTransitions.length > 0 ? (
               <section className="local-section" aria-label="订单状态处理">
@@ -837,7 +841,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
                       showCount
                       aria-label="未通过原因"
                       value={rejectNote}
-                      placeholder="请填写未通过原因（必填，会保留在订单时间线中）"
+                      placeholder="未通过原因（必填）"
                       onChange={(event) => {
                         setRejectNote(event.target.value)
                         setRejectError(null)
@@ -885,7 +889,6 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
             {canReview ? (
               <section className="local-section local-review-box" aria-label="运营人工核验">
                 <Typography.Title level={5}>运营人工核验</Typography.Title>
-                {!manualAllowed ? <Alert type="warning" showIcon title="支付结果待核对，暂不可人工核验。" /> : null}
                 <Input.TextArea
                   rows={3}
                   maxLength={500}
@@ -905,7 +908,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
                   <Button
                     type="primary"
                     loading={reviewing}
-                    disabled={transitioning || !manualAllowed}
+                    disabled={transitioning}
                     onClick={() => void performReview('verify')}
                   >
                     确认人工核验通过
