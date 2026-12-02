@@ -755,6 +755,8 @@ test('redeem is exactly once; forged, superseded and cross-community codes are r
   await expectError(noStaff, 401, API_ERROR_CODES.unauthorized, 'resident cannot inspect staff redemption')
   const previewDenied = await api(app, 'POST', '/rewards/redeem/preview', { session: fixture.otherGrid, body: { code } })
   await expectError(previewDenied, 403, API_ERROR_CODES.forbidden, 'preview outside assigned community')
+  const forgedPreview = await api(app, 'POST', '/rewards/redeem/preview', { session: fixture.grid, body: { code: 'ZZZZZZZZZZ' } })
+  await expectError(forgedPreview, 404, API_ERROR_CODES.redemptionCodeInvalid, 'unknown preview code')
   const preview = await api(app, 'POST', '/rewards/redeem/preview', { session: fixture.grid, body: { code } })
   assert.equal(preview.status, 200)
   const details = rewardRedeemPreviewSchema.parse(await preview.json())

@@ -15,7 +15,6 @@ import { browserLocation, buildWechatLoginRequest, saveActivityLoginContext } fr
 import { isWeChatBrowser } from '../auth/wechatEnvironment'
 import {
   claimRecipientLabels,
-  credentialExpiryText,
   formatRewardDateTime,
   rewardBucketClasses,
   rewardBucketDetail,
@@ -108,7 +107,14 @@ export function RewardProgressCard({
   const userId = auth.session?.user.id ?? null
   const currentReward = state.status === 'ready' ? state.data.reward : null
   const ownsGrant = Boolean(userId && currentReward?.grant?.recipientUserId === userId)
-  const usableCode = issuedCode && issuedCode.userId === userId && ownsGrant && currentReward?.grant?.status === 'granted' && currentReward.credential?.id === issuedCode.credentialId && currentReward.credential.status === 'active' ? issuedCode : null
+  const usableCode =
+    issuedCode && issuedCode.userId === userId && ownsGrant &&
+    currentReward?.grant?.status === 'granted' &&
+    currentReward.unavailableReason === null &&
+    currentReward.credential?.id === issuedCode.credentialId &&
+    currentReward.credential.status === 'active' &&
+    Date.parse(currentReward.credential.expiresAt) > Date.now()
+      ? issuedCode : null
   const canReplaceCode = ownsGrant && currentReward?.grant?.status === 'granted' && currentReward.unavailableReason === null
 
   const startWechatLogin = () => {
@@ -344,7 +350,6 @@ export function RewardProgressCard({
                   </div>
                 </dl>
 
-
                 {state.data.reward.grant || state.data.reward.credential ? (
                   <div className="mt-3 rounded-xl border border-slate-100 bg-[#fbfdfc] px-3 py-2.5">
                     <div className="flex items-center justify-between gap-2">
@@ -366,11 +371,7 @@ export function RewardProgressCard({
                         凭据尾号 {state.data.reward.credential.maskedCode}
                       </p>
                     ) : null}
-                    {state.data.reward.credential ? (
-                      <p className="mt-0.5 text-[11px] leading-[18px] text-slate-400">
-                        {credentialExpiryText(state.data.reward.credential)}
-                      </p>
-                    ) : null}
+                    
                     {state.data.reward.grant ? (
                       <p className="mt-1 text-[12px] text-slate-600">领取人：{grantRecipientText(state.data.reward.grant)}</p>
                     ) : null}

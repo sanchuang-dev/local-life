@@ -51,9 +51,9 @@ const MAX_CODE_LENGTH = 10
 /**
  * 网格员移动端 · 礼品核销与签到记录。
  *
- * Two real field actions:
+ * Team prize redemption and check-in records:
  *
- * 1. **核销凭据码** — `POST /rewards/redeem` with the 10-character code only. The
+ * 1. **核销凭据码** — preview the code, then `POST /rewards/redeem` to confirm. The
  *    code resolves the activity and its community on the server; the worker never
  *    picks an activity first, and an out-of-scope code is a real 403.
  * 2. **参与者签到记录** — list an activity's check-ins
@@ -223,7 +223,11 @@ function RedeemPanel({ onRedeemed }: { onRedeemed: (result: RewardRedeemResponse
       }
     } catch (cause) {
       setPreview(null)
-      setFailure(cause instanceof Error ? cause.message : '操作未完成，请核对记录后重试。')
+      setFailure(isRewardApiError(cause) && cause.code === 'reward_already_redeemed'
+        ? '该核销码已使用，请勿重复发放。'
+        : isRewardApiError(cause) && cause.code === 'forbidden'
+          ? '你无权核销该社区的礼品。'
+          : cause instanceof Error ? cause.message : '操作未完成，请核对记录后重试。')
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -411,7 +415,7 @@ function CheckinPanel({
 
           {checkins.state.status === 'ready' && checkins.state.data === 'no_plan' ? (
             <EmptyBlock
-              title="该活动未配置正式奖励计划"
+              title="暂无签到奖励"
               description="本活动未开放签到奖励。"
             />
           ) : null}

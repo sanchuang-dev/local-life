@@ -345,8 +345,8 @@ describe('ActivityCheckinPage real data', () => {
     renderPage(ADMIN_SESSION)
     expect(await screen.findByText('张阿姨')).toBeTruthy()
     expect(screen.getByText('已签到')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /核\\s*验/ })).toBeNull()
-    expect(screen.getByRole('button', { name: /撤\\s*销/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /核\s*验/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /撤\s*销/ })).toBeTruthy()
     expect(calls.some(call => call.url.endsWith('/verify'))).toBe(false)
   })
 

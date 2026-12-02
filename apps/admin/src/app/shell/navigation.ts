@@ -54,7 +54,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       {
         key: '/activities/checkin',
         label: '报名与核销',
-        description: '真实签到核验、团队奖励资格、奖品库存与预算、一次性核销凭据与争议审计。',
+        description: '签到记录、礼品领取、库存与核销记录。',
         status: 'ready',
         planned: [],
         roles: ['admin', 'operator'],

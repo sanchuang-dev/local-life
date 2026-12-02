@@ -112,7 +112,7 @@ export type RewardBucket = 'pending' | 'claimable' | 'redeemed' | 'void' | 'disp
 export const rewardBucketLabels: Record<RewardBucket, string> = {
   pending: '待达成',
   claimable: '待领取',
-  redeemed: '已核销',
+  redeemed: '已领取',
   void: '已失效',
   disputed: '争议',
 }
@@ -190,13 +190,14 @@ export function rewardBucketDetail(
     if (grant?.status === 'granted' || credential?.status === 'active') {
       const expiresAt = credential?.expiresAt ?? grant?.credentialExpiresAt ?? null
       return expiresAt
-        ? `凭据待现场核销，有效期至 ${formatRewardDateTime(expiresAt)}。`
-        : '凭据待现场核销。'
+        ? `到现场领取礼品，有效期至 ${formatRewardDateTime(expiresAt)}。`
+        : '到现场领取礼品。'
     }
     if (reward.claimableByMe) return '团队已达标，可以领取核销码。'
     return '团队已达标，请队长领取。'
   }
-  // pending: explain with the requirement counts, which are real numbers.
+  // Lifecycle and stock failures outrank progress hints.
+  if (reward.unavailableReason && reward.unavailableReason !== 'team_incomplete' && reward.unavailableReason !== 'checkin_incomplete') return rewardReasonText(reward.unavailableReason)
   const requirement = reward.requirement
   if (requirement && !requirement.seatsSatisfied) {
     return `还差 ${requirement.seatsRequired - requirement.seatsFilled} 人成团。`

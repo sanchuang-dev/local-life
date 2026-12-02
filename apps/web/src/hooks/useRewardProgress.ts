@@ -125,7 +125,7 @@ export function useRewardProgress({
           }),
         ])
         if (!active || inFlight.current) return
-        shouldPoll = Boolean(reward?.planConfigured && (reward.grant?.status === 'granted' || (!reward.grant && (reward.unavailableReason === 'checkin_incomplete' || reward.unavailableReason === 'team_incomplete'))))
+        shouldPoll = Boolean(reward?.planConfigured && (reward.grant?.status === 'granted' || (!reward.grant && (reward.eligible || reward.unavailableReason === 'checkin_incomplete' || reward.unavailableReason === 'team_incomplete'))))
         setState({
           status: 'ready',
           data: {
