@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Copy, Share2 } from 'lucide-react'
-import { QRCodeSVG } from 'qrcode.react'
+import { ActivitySharePoster } from '../activity/ActivitySharePoster'
 import type { PublicActivityDetail } from '@sanchuang-dev/local-life-contracts'
 import { CampaignSheet } from '../CampaignSheet'
 import type { WechatShareStatus } from '../../hooks/useWechatActivityShare'
@@ -115,7 +115,7 @@ export function ActivityShareSheet({
                 className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-2 text-[13px] font-semibold text-white transition-colors hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
               >
                 <Share2 size={17} aria-hidden="true" />
-                {wechatShare.isWechat ? '微信内分享' : '转发给好友'}
+                {wechatShare.isWechat ? '分享链接' : '转发给好友'}
               </button>
               <button
                 type="button"
@@ -128,8 +128,8 @@ export function ActivityShareSheet({
             </div>
             <p className="mt-2 text-center text-[11px] leading-4 text-slate-400">
               {wechatShare.isWechat
-                ? '请通过微信右上角「···」菜单选择发送给朋友或分享到朋友圈；二维码和复制使用同一邀请链接。'
-                : '分享活动链接给街坊。'}
+                ? '也可通过微信右上角「···」菜单分享邀请链接。'
+                : '可长按海报保存，也可分享活动链接。'}
             </p>
             <div className="text-center text-[12px] font-medium" aria-live="polite">
               {wechatShare.isWechat && wechatShare.status === 'loading' ? (
@@ -158,36 +158,13 @@ export function ActivityShareSheet({
         ) : undefined
       }
     >
-      {shareUrl ? (
-        <div className="mx-auto w-full max-w-[300px] overflow-hidden rounded-2xl border border-[#deebdf] bg-[#f4faf3] shadow-[0_9px_25px_rgba(26,88,62,0.08)]">
-          <div className="px-3 pb-3 pt-3">
-            <div className="text-center">
-              <p className="text-[17px] font-bold leading-6 text-[#176149]">还差你，三人成团领好礼</p>
-              <p className="mt-1 text-[12px] text-[#547c6c]">
-                {activity?.community.name ?? '本社区'} · 已有 {seatsFilled ?? 0} / {seatsTotal ?? 3} 位街坊
-              </p>
-            </div>
-            <div className="mt-3 rounded-xl border border-[#deece1] bg-white px-3 py-3 text-center">
-              <div className="relative mx-auto w-fit rounded-lg bg-white">
-                <QRCodeSVG
-                  value={shareUrl}
-                  size={148}
-                  level="H"
-                  marginSize={3}
-                  fgColor="#195B4C"
-                  bgColor="#FFFFFF"
-                  title="本场活动邀请二维码"
-                />
-              </div>
-              <p className="mt-2 text-[12px] font-semibold text-[#2f765f]">
-                扫码打开本活动 · 邻里一起领好礼
-              </p>
-            </div>
-            <p className="mt-2 text-center text-[11px] leading-4 text-slate-500">
-              好友打开链接后，需要主动确认才能加入三人团。
-            </p>
-          </div>
-        </div>
+      {shareUrl && activity ? (
+        <ActivitySharePoster
+          activity={activity}
+          shareUrl={shareUrl}
+          seatsFilled={seatsFilled}
+          seatsTotal={seatsTotal}
+        />
       ) : (
         <p className="rounded-xl bg-slate-50 p-3 text-[13px] leading-6 text-slate-500">
           当前没有可用的邀请码（团队可能已满员、已锁定或你尚未参与）。邀请入口已关闭，请刷新参与状态。
