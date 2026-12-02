@@ -27,6 +27,10 @@
 > 运营视角的操作步骤与已知边界见 [`evidence/ll-mvp-006/operator-guide.md`](evidence/ll-mvp-006/operator-guide.md)；
 > 本文是**实现视角**，两者对同一事实的表述必须一致。
 
+## CHK-01 当前口径（#337）
+
+自助签到有效即参与资格计算；三名当前团员均有效签到才解锁，领取仍由冻结计划、受领人、生命周期、库存预算及一团一奖事务控制。保留历史人工核验字段与接口作为历史证据，不伪造审核，不改变数据库约束。旧有效签到按相同口径参与当前仍可领取的活动；作废记录不恢复，已发奖励不重发，已结束活动不重开。历史证据文档描述旧设计；未标为现行的早期核验说明以本节为准。正式存量达标人数影响尚待获授权的只读验收，未改生产数据。
+
 ## 1. 边界
 
 已交付（本卡）：
@@ -120,7 +124,7 @@ const eligible = frozen !== null && lifecycle === null && seatsSatisfied &&
 | 1 | 快照无 `rewardPlan` | `reward_plan_not_configured` |
 | 2 | 生命周期不允许（draft / paused / 已结束） | `activity_not_published` / `activity_ended` |
 | 3 | 团队不满 3 席 | `team_incomplete` |
-| 4 | 已核验签到不足 3 条 | `checkin_incomplete` |
+| 4 | 有效签到不足 3 条 | `checkin_incomplete` |
 | 5 | 已经领过（含已核销） | `null`（不是"不可用"，是"已完成"） |
 | 6 | 库存池或预算耗尽 | `stock_exhausted` / `budget_exhausted` |
 | — | 以上都不成立 | `null`，`eligible = true` |
@@ -206,13 +210,9 @@ t7 之前只有"键存在"与"键不存在"两态，普通编辑（例如只改�
 | `verified_at` / `verified_by_staff_id` | 现场核验印记；全空或全非空 |
 | `revoked_at` / `revoked_by_staff_id` / `revoke_reason` | 作废印记；撤销时三者必填 |
 
-只有 `status='valid'` **且** `verified_at IS NOT NULL` 的签到计入达标。
-自报签到单独存在时永远无法解锁奖品。
+CHK-01：当前团员的 `status='valid'` 签到直接计入达标。`verified_at` 与 `verified_by_staff_id` 仅保留真实历史现场核验事实，不是领取资格前提。自助签到证明线上参与，不证明到场。
 
-> **实现口径**：服务层的判定条件是 SQL 里的 ``sql`${activityCheckins.verifiedAt} IS NOT NULL` ``
-> （`service.ts:868`）。契约 `packages/contracts/src/rewards.ts` 导出的
-> `checkinCountsForReward()` 表达同一语义，但**目前没有任何调用方**（零消费导出），
-> 不要误以为它是判定入口。
+> **实现口径**：`loadTeamContext` 按活动、团、当前成员及 `valid` 查询；资格读取与领取写事务共用此口径。
 
 ### `activity_reward_grants` — 团队奖励授予
 

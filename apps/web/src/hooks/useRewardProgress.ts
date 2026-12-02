@@ -181,6 +181,9 @@ export function useRewardProgress({
     try {
       const next = await recordCheckin(csrfToken, activityId)
       applyCheckin(next)
+      // Team qualification is a separate server projection; the third self
+      // check-in can unlock the prize immediately without staff action.
+      refresh()
       return { ok: true }
     } catch (cause) {
       if (isRewardApiError(cause)) {
@@ -197,7 +200,7 @@ export function useRewardProgress({
       inFlight.current = false
       setBusy(null)
     }
-  }, [activityId, csrfToken, applyCheckin])
+  }, [activityId, csrfToken, applyCheckin, refresh])
 
   /**
    * Claims the team prize. The plaintext code appears exactly once, in this
