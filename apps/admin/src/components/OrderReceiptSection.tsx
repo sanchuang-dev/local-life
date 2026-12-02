@@ -1,9 +1,7 @@
-import { PageInfoAlert } from './PageInfoHelp'
 import {
   Alert,
   Button,
   Descriptions,
-  Empty,
   Input,
   InputNumber,
   Select,
@@ -40,7 +38,7 @@ function statusLabel(state: LedgerOrderEvidence['status']): string {
     case 'amount_mismatch': return '金额不一致，待核对'
     case 'reversed': return '收款已冲正'
     case 'pending_attribution': return '凭据已登记，业绩待确认'
-    case 'evidence_recorded': return '收款证据已登记（非银行核验）'
+    case 'evidence_recorded': return '已登记收款凭据'
   }
 }
 
@@ -53,6 +51,7 @@ function statusLabel(state: LedgerOrderEvidence['status']): string {
  */
 export function OrderReceiptSection({
   orderId,
+  readOnly = false,
   refreshKey,
   csrfToken,
   defaultStaffId,
@@ -60,6 +59,7 @@ export function OrderReceiptSection({
   gridStaffOptions,
 }: {
   orderId: string
+  readOnly?: boolean
   /** Re-reads when the order's own state changes (for example after verification). */
   refreshKey: string
   csrfToken: string
@@ -126,7 +126,7 @@ export function OrderReceiptSection({
   const record = async () => {
     setActionError(null)
     setSuccess(null)
-    if (!evidence?.canRecord) return
+    if (readOnly || !evidence?.canRecord) return
     const amountCents = amountYuan === null ? NaN : Math.round(amountYuan * 100)
     if (
       !Number.isSafeInteger(amountCents) ||
@@ -154,7 +154,7 @@ export function OrderReceiptSection({
         receivedAt: received.toISOString(),
         staffId: handlingStaffId,
       })
-      setSuccess('凭据已登记，仍需核对金额和业绩归属；不代表完成对账或付款。')
+      setSuccess('收款凭据已登记。')
       reload()
     } catch (cause) {
       setActionError(describeLocalError(cause, '登记收款凭据失败'))
@@ -166,6 +166,7 @@ export function OrderReceiptSection({
   const confirmAttribution = async () => {
     setActionError(null)
     setSuccess(null)
+    if (readOnly) return
     if (!evidence?.payment || !confirmationStaffId || confirmationNote.trim().length < 2) {
       setActionError('请选择实际贡献网格员，并填写至少两个字的核验依据。')
       return
@@ -177,7 +178,7 @@ export function OrderReceiptSection({
         staffId: confirmationStaffId,
         note: confirmationNote.trim(),
       })
-      setSuccess('业绩归属已追加确认记录，不改变原始流水。')
+      setSuccess('业绩归属已确认。')
       reload()
     } catch (cause) {
       setActionError(describeLocalError(cause, '业绩归属确认失败'))
@@ -205,20 +206,7 @@ export function OrderReceiptSection({
         ) : evidence ? (
           <>
             <Descriptions size="small" bordered column={{ xs: 1, md: 2 }}>
-              <Descriptions.Item label="业务单号">{evidence.orderDisplayNo}</Descriptions.Item>
-              <Descriptions.Item label="商品">{evidence.productName}</Descriptions.Item>
-              <Descriptions.Item label="商品毛额">
-                {formatCents(evidence.registeredAmountCents)}（非实收）
-              </Descriptions.Item>
-              <Descriptions.Item label="消费券补贴">
-                {formatCents(evidence.couponDiscountCents)}
-              </Descriptions.Item>
-              <Descriptions.Item label="净应付现金">
-                {formatCents(evidence.netPayableCents)}
-              </Descriptions.Item>
-              <Descriptions.Item label="业务核验">
-                {evidence.orderStatus === 'verified' ? '已人工核验（不代表收钱）' : '待核验'}
-              </Descriptions.Item>
+
               <Descriptions.Item label="收款证据状态" span={2}>
                 <Tag color={evidence.status === 'evidence_recorded' ? 'green' : 'orange'}>
                   {statusLabel(evidence.status)}
@@ -230,18 +218,10 @@ export function OrderReceiptSection({
               <Alert
                 type="warning"
                 showIcon
-                title="仍需处理"
+                title="待处理"
                 description={evidence.blockingReasons.join('；')}
               />
-            ) : (
-              <PageInfoAlert
-                inline
-                type="info"
-                showIcon
-                title="凭据和归属已有记录"
-                description="仍须依据合同、实际银行证据和后续结算审核决定是否可付款，本页不计算应付款。"
-              />
-            )}
+            ) : null}
 
             {evidence.payment ? (
               <Descriptions size="small" bordered column={{ xs: 1, md: 2 }}>
@@ -284,18 +264,9 @@ export function OrderReceiptSection({
                   </Typography.Text>
                 </Descriptions.Item>
               </Descriptions>
-            ) : (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  evidence.status === 'coupon_only_verified'
-                    ? '本单全额用券、实收现金 0 元，已通过业务核验'
-                    : '该订单没有关联的实收凭据，不能视为已付款'
-                }
-              />
-            )}
+            ) : null}
 
-            {evidence.canRecord ? (
+            {!readOnly && evidence.canRecord ? (
               <div aria-label="登记真实收款凭据">
                 <Typography.Title level={5}>登记真实收款凭据</Typography.Title>
                 <Space direction="vertical" size={8} style={{ width: '100%' }}>
@@ -340,13 +311,13 @@ export function OrderReceiptSection({
                     aria-label="实际经办人员"
                   />
                   <Button type="primary" loading={saving} onClick={record}>
-                    记录凭据（不代表结算）
+                    登记收款
                   </Button>
                 </Space>
               </div>
             ) : null}
 
-            {evidence.payment &&
+            {!readOnly && evidence.payment &&
             evidence.payment.attribution.state === 'pending' &&
             !evidence.payment.reversedEntryId &&
             !evidence.payment.confirmation ? (

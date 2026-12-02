@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useParams } from 'react-router'
-import { Info, Phone, StickyNote } from 'lucide-react'
+import { Phone, StickyNote } from 'lucide-react'
 import type {
   LocalOrderDetail,
   LocalOrderEvent,
@@ -21,12 +21,11 @@ import {
   secondaryButtonClassName,
   type TimelineEntry,
 } from '../../components/crm/WorkbenchUi'
+import { workbenchPaymentLabel, workbenchOrderStatus } from '../../components/life/workbenchPayment'
 import { describeOrderAttribution } from '../../components/life/localOrderAttribution'
 import {
   formatLocalDateTime,
   formatLocalPriceCents,
-  localOrderOnlineCompletionDescription,
-  localOrderStatusDescriptions,
   localOrderStatusLabels,
   localOrderStatusTone,
   localOrderTransitionActions,
@@ -78,9 +77,12 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
   const [verifyDecision, setVerifyDecision] = useState<'verify' | 'reject' | null>(null)
   const isGridWorker = session?.staff.role === 'grid_worker'
 
-  const actions = localOrderTransitionActions(order.status).filter((action) =>
+  const paymentStatus = workbenchOrderStatus(order)
+  const manualAllowed = order.manualPaymentAllowed === true
+  const canVerify = manualAllowed && isGridWorker && order.status === 'pending_review'
+  const actions = manualAllowed ? localOrderTransitionActions(order.status).filter((action) =>
     !(isGridWorker && order.status === 'pending_review' && action.status === 'rejected'),
-  )
+  ) : []
   const timeline = useMemo<TimelineEntry[]>(
     () =>
       [...order.events]
@@ -97,7 +99,7 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
   )
 
   const submit = async () => {
-    if (!draft) return
+    if (!draft || !manualAllowed || !actions.some(action => action.status === draft.status) || busy || verifying) return
     if (draft.requiresNote && !reason.trim()) {
       setError('标记未通过必须填写原因。')
       return
@@ -122,9 +124,10 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
   }
 
   const submitVerification = async (decision: 'verify' | 'reject') => {
+    if (!canVerify || busy || verifying) return
     const note = verifyNote.trim()
     if (note.length < 2) {
-      setVerifyError('核验备注必填（至少 2 个字符）；拒绝时必须写明原因。')
+      setVerifyError('请填写核验结果或拒绝原因（至少 2 字）。')
       return
     }
     setVerifyError(null)
@@ -139,8 +142,8 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
       setVerifyNote('')
       setSuccess(
         decision === 'verify'
-          ? '订单已核验通过：仅确认订单事实，不代表收款、业务办理或结算已完成。'
-          : '订单已拒绝核验，原因已写入时间线。',
+          ? '核验通过。'
+          : '已拒绝核验。',
       )
       onUpdated()
     } catch (cause) {
@@ -166,27 +169,25 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
               {order.community.name} · 订单 {order.id.slice(0, 8)}…
             </p>
           </div>
-          <CrmBadge tone={localOrderStatusTone(order.status)}>
-            {localOrderStatusLabels[order.status]}
+          <CrmBadge tone={paymentStatus?.tone ?? localOrderStatusTone(order.status)}>
+            {paymentStatus?.label ?? localOrderStatusLabels[order.status]}
           </CrmBadge>
         </div>
 
-        <div className="mt-3 border-l-2 border-[#e0b77a] pl-3 text-[11px] leading-5 text-[#8a6132]">
-          <div className="flex items-start gap-2">
-            <Info size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <p className="font-semibold">{order.status === 'online_completed'
-            ? localOrderOnlineCompletionDescription(order.onlineCompletion)
-            : localOrderStatusDescriptions[order.status]}</p>
-              <p className="mt-1">
-                {order.status === 'online_completed'
-                  ? '在线交易完成与人工核验是两种不同事实。'
-                  : '核验只确认订单事实，不代表收款、业务开通或结算完成。'}
-              </p>
-            </div>
-          </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2.5">
+          <span className="text-[13px] font-semibold text-slate-700">{workbenchPaymentLabel(order)}</span>
+          {order.onlineCompletion ? (
+            <span className="text-[14px] font-semibold text-slate-900">
+              {order.onlineCompletion.simulated ? '模拟实付' : '实付'} {formatLocalPriceCents(order.onlineCompletion.amountCents)}
+            </span>
+          ) : null}
         </div>
-
+        {!manualAllowed && ['registered', 'processing', 'pending_review'].includes(order.status) ? (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12px] leading-5 text-amber-800">{order.payment?.status === 'pending' ? '等待居民付款。' : '支付待核对，暂不可人工处理。'}</p>
+            <button type="button" onClick={onUpdated} className="min-h-11 px-2 text-[12px] font-semibold text-teal-700">刷新订单</button>
+          </div>
+        ) : null}
         <dl className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
           <InfoRow label="登记居民" value={order.resident.displayName ?? '未命名居民'} />
           <InfoRow
@@ -223,7 +224,6 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
           ) : null}
           <InfoRow label="消费团归属" value={describeOrderAttribution(order)} />
           <InfoRow label="登记时间" value={formatLocalDateTime(order.createdAt)} />
-          <InfoRow label="最后更新" value={formatLocalDateTime(order.updatedAt)} />
         </dl>
       </section>
 
@@ -234,15 +234,13 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
       ) : null}
 
       <section className="mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-        <h2 className="text-[16px] font-semibold text-slate-900">商品快照</h2>
-        <p className="mt-0.5 text-[11px] leading-5 text-slate-400">
-          商品后续改价或下架，不影响已登记的订单。
-        </p>
+        <h2 className="text-[16px] font-semibold text-slate-900">商品明细</h2>
         <dl className="mt-2 divide-y divide-slate-100 border-t border-slate-100">
-          <InfoRow label="商品名称" value={order.snapshot.productName} />
-          <InfoRow label="冻结单价" value={formatLocalPriceCents(order.snapshot.unitPriceCents)} />
+          <InfoRow label="单价" value={formatLocalPriceCents(order.snapshot.unitPriceCents)} />
           <InfoRow label="数量" value={`${order.snapshot.quantity} 件`} />
-          <InfoRow label="合计" value={formatLocalPriceCents(order.snapshot.totalCents)} />
+          <InfoRow label="商品金额" value={formatLocalPriceCents(order.snapshot.totalCents)} />
+          {order.snapshot.couponDiscountCents > 0 ? <InfoRow label="优惠" value={formatLocalPriceCents(order.snapshot.couponDiscountCents)} /> : null}
+          <InfoRow label="应付" value={formatLocalPriceCents(order.snapshot.netPayableCents)} />
         </dl>
         {order.note ? (
           <div className="mt-2 flex items-start gap-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-5 text-slate-500">
@@ -269,17 +267,15 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
             <InfoRow label="核验备注" value={order.verification.note} />
           </dl>
           <p className="mt-2 text-[11px] leading-5 text-[#52786c]">
-            仅为订单事实核验，不代表收款、成交或业务办理已完成。
+            核验不代表收款。
           </p>
         </section>
       ) : null}
 
-      {isGridWorker && order.status === 'pending_review' ? (
+      {canVerify ? (
         <section className="mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
           <h2 className="text-[16px] font-semibold text-slate-900">电话核验</h2>
-          <p className="mt-1 text-[11px] leading-5 text-slate-400">
-            先电话联系居民确认订单事实，再记录核验结论。核验通过不等于收款或业务办理完成。
-          </p>
+
           <Field label="核验备注" htmlFor="local-order-verify-note" required>
             <textarea
               id="local-order-verify-note"
@@ -291,7 +287,7 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
                 setVerifyError(null)
               }}
               className={`${inputClassName} resize-none py-2.5`}
-              placeholder="记录电话核实结果；拒绝时必须写明原因"
+              placeholder="核验结果或拒绝原因"
             />
           </Field>
           {verifyError ? (
@@ -302,7 +298,7 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
           <div className="mt-3 flex gap-2">
             <button
               type="button"
-              disabled={verifying}
+              disabled={verifying || busy}
               onClick={() => void submitVerification('verify')}
               className={`${primaryButtonClassName} flex-1`}
             >
@@ -310,7 +306,7 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
             </button>
             <button
               type="button"
-              disabled={verifying}
+              disabled={verifying || busy}
               onClick={() => void submitVerification('reject')}
               className={`${secondaryButtonClassName} flex-1 border-rose-200 text-rose-600`}
             >
@@ -320,28 +316,14 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
         </section>
       ) : null}
 
-      <section className="mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-        <h2 className="text-[16px] font-semibold text-slate-900">处理状态</h2>
-        <p className="mt-1 text-[11px] leading-5 text-slate-400">
-          {order.status === 'pending_review'
-            ? '待核验订单请在上方完成电话核验；处理状态变更会写入订单时间线。'
-            : '处理状态变更会写入订单时间线。'}
-        </p>
-
-        {actions.length === 0 ? (
-          <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2.5 text-[12px] leading-5 text-slate-500">
-            {order.status === 'verified'
-              ? '订单已核验通过，状态锁定，工作台不可再修改。'
-              : order.status === 'pending_review'
-                ? '请在上方「电话核验」中完成核验通过或拒绝。'
-                : '当前状态为终态，不可再流转。'}
-          </p>
-        ) : (
+      {actions.length > 0 ? <section className="mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+        <h2 className="text-[16px] font-semibold text-slate-900">处理订单</h2>
           <div className="mt-3 flex flex-wrap gap-2">
             {actions.map((action) => (
               <button
                 key={action.status}
                 type="button"
+                disabled={busy || verifying}
                 onClick={() => {
                   setDraft(action)
                   setError(null)
@@ -358,16 +340,13 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
               </button>
             ))}
           </div>
-        )}
-
-        {draft ? (
+ 
+        {draft && actions.some(action => action.status === draft.status) ? (
           <div className="mt-3 rounded-xl bg-slate-50 p-3">
             <p className="text-[12px] font-semibold text-slate-700">
               确认执行「{draft.label}」？
             </p>
-            <p className="mt-0.5 text-[11px] leading-5 text-slate-400">
-              如果订单已被其他人处理，请刷新后重试。
-            </p>
+
             {draft.requiresNote ? (
               <Field label="未通过原因" htmlFor="local-order-reason" required>
                 <textarea
@@ -389,7 +368,7 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
                 className={`${inputClassName} resize-none py-2.5`}
-                placeholder="补充本次操作说明，会写入订单时间线"
+                placeholder="补充说明"
               />
             </Field>
             {error ? (
@@ -428,11 +407,10 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
             <StatusNotice tone="error">{error}</StatusNotice>
           </div>
         ) : null}
-      </section>
+      </section> : null}
 
       <section className="mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
         <h2 className="text-[16px] font-semibold text-slate-900">订单时间线</h2>
-        <p className="mt-0.5 text-[11px] text-slate-400">处理记录</p>
         <div className="mt-3">
           <EventTimeline entries={timeline} emptyText="暂无事件记录" />
         </div>

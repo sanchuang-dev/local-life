@@ -20,6 +20,7 @@ import {
 } from '../db/schema.js'
 import { getStaffOrder } from './orders.js'
 import { iso, type LocalActor } from './shared.js'
+import { isManualPaymentAllowed } from '../payments/service.js'
 
 /**
  * PAY-08 (#283) back-office payment read model.
@@ -202,6 +203,7 @@ export function readAdminOrderPaymentSection(
     .reduce((sum, row) => sum + row.entry.amountCents, 0)
 
   return adminOrderPaymentSectionSchema.parse({
+    manualPaymentAllowed: detail.manualPaymentAllowed ?? isManualPaymentAllowed(db, orderId),
     amounts: {
       grossAmountCents: detail.snapshot.totalCents,
       couponDiscountCents: detail.snapshot.couponDiscountCents,
