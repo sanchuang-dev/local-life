@@ -17,10 +17,7 @@ import { fillRoute, parsePayload, requestLocalJson, withQuery } from './localApi
 /**
  * Back-office transport for *local* resident orders (#109).
  *
- * These are **not** the 广电 CRM acceptance orders in `services/crm.ts`: a local
- * order is a resident registration against a community product row, and the only
- * terminal success state is `verified` — a manual operations fact check. The
- * contract has no payment or activation field, so no screen may present one.
+ * These are **not** the 广电 CRM acceptance orders in `services/crm.ts`: local orders have separate manual verification and online completion facts.
  *
  * Both `/admin/local-orders` and `/staff/local-orders` exist; the two consoles
  * differ only in who may call them: the web workbench (all staff roles) uses the

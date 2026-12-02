@@ -182,6 +182,19 @@ export function assertManualPaymentBoundary(tx: LocalTransaction, orderId: strin
   }
 }
 
+/** Read-only UI projection; the write transaction still enforces the invariant. */
+export function isManualPaymentAllowed(db: AppDatabase, orderId: string): boolean {
+  return db.transaction((tx) => {
+    try {
+      assertManualPaymentBoundary(tx, orderId)
+      return true
+    } catch (cause) {
+      if (cause instanceof LocalError && cause.code === API_ERROR_CODES.paymentOnlineCompletionConflict) return false
+      throw cause
+    }
+  })
+}
+
 /**
  * PAY-02 creation policy. It creates only a pending intent for the explicitly
  * enabled, isolated Mock channel. It does not call a gateway, create a paid

@@ -2152,6 +2152,8 @@ export type LocalOrderOnlineConflict = z.infer<typeof localOrderOnlineConflictSc
  */
 export const localOrderDetailSchema = localOrderSummarySchema
   .extend({
+    /** Staff-only read projection of the server's manual payment boundary. */
+    manualPaymentAllowed: z.boolean().optional(),
     /**
      * Resident-supplied contact facts for the phone-verification workflow.
      * The list intentionally carries no phone; only this scoped detail payload
@@ -2672,6 +2674,8 @@ export const adminBankSettlementStateSchema = z.strictObject({
 export type AdminBankSettlementState = z.infer<typeof adminBankSettlementStateSchema>
 
 export const adminOrderPaymentSectionSchema = z.strictObject({
+  /** Server-side manual/online boundary; absent on older API deployments. */
+  manualPaymentAllowed: z.boolean().optional(),
   /** 商品金额 / 券抵扣 / 净应付, from the frozen order snapshot. */
   amounts: adminPaymentAmountsSchema,
   manual: adminManualPaymentStateSchema,
