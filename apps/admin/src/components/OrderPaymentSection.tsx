@@ -1,4 +1,4 @@
-import { Descriptions, Space, Tag, Typography } from 'antd'
+import { Collapse, Descriptions, Space, Tag, Typography } from 'antd'
 import type {
   AdminLocalOrderDetail,
   AdminPaymentIntentSummary,
@@ -33,7 +33,7 @@ const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
 
 const CHANNEL_LABELS = {
   mock: '模拟渠道',
-  wechat_jsapi: '微信 JSAPI',
+  wechat_jsapi: '微信支付',
 } as const
 
 const EVENT_LABELS: Record<string, string> = {
@@ -230,6 +230,8 @@ export function OrderPaymentSection({ order }: { order: AdminLocalOrderDetail })
   const hasIntent = section.online.intents.length > 0
   const hasCompletion = section.online.completion !== null
   const hasOnlineReceipts = section.online.ledgerReceipts.length > 0
+  const hasManualReceipts = section.manual.receipts.length > 0
+  const latestIntent = section.online.intents.at(-1)
   const hasConflict =
     section.online.conflicts.length > 0 || section.online.reviewExceptions.length > 0
 
@@ -237,9 +239,8 @@ export function OrderPaymentSection({ order }: { order: AdminLocalOrderDetail })
     <section className="local-section local-payment" aria-label="支付信息（只读）">
       <Space wrap size={8}>
         <Typography.Title level={5} style={{ margin: 0 }}>
-          支付与结算（只读）
+          支付信息
         </Typography.Title>
-        <Tag>只读</Tag>
       </Space>
 
       <div className="local-payment-layer" aria-label="订单金额分层">
@@ -257,54 +258,17 @@ export function OrderPaymentSection({ order }: { order: AdminLocalOrderDetail })
         </Descriptions>
       </div>
 
-      <div className="local-payment-layer" aria-label="人工核验与线下凭据">
-        <Typography.Text strong>人工核验 / 线下收款</Typography.Text>
-        {section.manual.verified ? (
-          <Descriptions size="small" column={1}>
-            <Descriptions.Item label="人工核验">
-              已由 {section.manual.verifiedBy?.displayName ?? '运营人员'} 于{' '}
-              {formatDateTime(section.manual.verifiedAt)} 完成（人工事实核验，不代表在线支付）
-            </Descriptions.Item>
-            {section.manual.note ? (
-              <Descriptions.Item label="核验备注">{section.manual.note}</Descriptions.Item>
-            ) : null}
-          </Descriptions>
-        ) : (
-          <Typography.Text type="secondary">本单尚无人工作出的核验终态。</Typography.Text>
-        )}
-        {section.manual.receipts.length > 0 ? (
-          <div aria-label="人工收款凭据">
-            <Typography.Text type="secondary">人工收款凭据（线下）</Typography.Text>
-            {section.manual.receipts.map((receipt) => (
-              <div key={receipt.entryId} className="local-payment-manual-receipt">
-                <Space wrap size={6}>
-                  <span>{formatPrice(receipt.amountCents)}</span>
-                  <Tag>{receipt.evidenceKind === 'bank_transfer' ? '银行转账凭据' : '人工收据'}</Tag>
-                  <span>凭据号 {receipt.evidenceRef ?? '—'}</span>
-                  <Typography.Text type="secondary">
-                    {formatDateTime(receipt.occurredAt)}
-                  </Typography.Text>
-                  {receipt.reversal ? (
-                    <Tag color="red">
-                      已冲正 {formatPrice(receipt.reversal.amountCents)}
-                    </Tag>
-                  ) : null}
-                </Space>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <Typography.Text type="secondary">
-            暂无人工收款凭据。历史线下收款若未关联本单，请在经营账本按凭据号核对。
-          </Typography.Text>
-        )}
-        {!hasIntent ? (
-          <Typography.Text type="secondary">
-            本单没有支付单：按下单登记与人工/线下流程处理，不显示在线支付状态。
-          </Typography.Text>
-        ) : null}
-      </div>
+      {!hasIntent && !hasCompletion && !hasConflict ? (
+        <Typography.Text type="secondary">未发起在线支付。</Typography.Text>
+      ) : null}
+      {hasManualReceipts ? (
+        <Space orientation="vertical" size={4}>
+          <Typography.Text>线下实收 {formatPrice(section.receiptTotals.manualReceivedCents)}</Typography.Text>
 
+        </Space>
+      ) : null}
+
+      {(hasIntent || hasCompletion || hasOnlineReceipts) ? (
       <div className="local-payment-layer" aria-label="在线渠道支付">
         <Space wrap size={6}>
           <Typography.Text strong>在线渠道支付</Typography.Text>
@@ -312,12 +276,15 @@ export function OrderPaymentSection({ order }: { order: AdminLocalOrderDetail })
             <Tag color="purple">含模拟支付（仅测试）</Tag>
           ) : null}
         </Space>
-        {!hasIntent ? (
-          <Typography.Text type="secondary">未发起在线支付。</Typography.Text>
-        ) : (
-          section.online.intents.map((intent) => <IntentBlock key={intent.id} intent={intent} />)
-        )}
-
+        {!hasCompletion && latestIntent ? (
+          <Space wrap size={6}>
+            <Tag color={PAYMENT_STATUS_LABELS[latestIntent.status] === '待支付' ? 'blue' : 'gold'}>
+              {PAYMENT_STATUS_LABELS[latestIntent.status]}
+            </Tag>
+            <span>{latestIntent.channel ? CHANNEL_LABELS[latestIntent.channel] : '零元券单'}</span>
+            <span>应付 {formatPrice(latestIntent.netPayableCents)}</span>
+          </Space>
+        ) : null}
         {hasCompletion && section.online.completion ? (
           <div className="local-payment-completion" aria-label="在线交易完成事实">
             <Space wrap size={6}>
@@ -344,13 +311,11 @@ export function OrderPaymentSection({ order }: { order: AdminLocalOrderDetail })
               </Typography.Text>
             </Space>
           </div>
-        ) : (
-          <Typography.Text type="secondary">尚无在线交易完成事实。</Typography.Text>
-        )}
+        ) : null}
 
         {hasOnlineReceipts ? (
           <div aria-label="线上实收账本记录">
-            <Typography.Text type="secondary">线上实收账本（online_payment）</Typography.Text>
+            <Typography.Text type="secondary">线上实收明细</Typography.Text>
             {section.online.ledgerReceipts.map((receipt) => (
               <div key={receipt.entryId} className="local-payment-online-receipt">
                 <Space wrap size={6}>
@@ -364,14 +329,9 @@ export function OrderPaymentSection({ order }: { order: AdminLocalOrderDetail })
               </div>
             ))}
           </div>
-        ) : (
-          <Typography.Text type="secondary">暂无线上实收账本记录。</Typography.Text>
-        )}
+        ) : null}
 
         <div className="local-payment-totals" aria-label="实收合计口径">
-          <Typography.Text type="secondary">
-            人工线下实收合计 {formatPrice(section.receiptTotals.manualReceivedCents)}
-          </Typography.Text>
           <Typography.Text type="secondary">
             真实线上实收合计 {formatPrice(section.receiptTotals.onlineRealReceivedCents)}
           </Typography.Text>
@@ -380,10 +340,12 @@ export function OrderPaymentSection({ order }: { order: AdminLocalOrderDetail })
             （不计入真实口径）
           </Typography.Text>
         </div>
+        {hasIntent ? <Collapse size="small" items={[{ key: 'intents', label: '支付流水明细', children: section.online.intents.map((intent) => <IntentBlock key={intent.id} intent={intent} />) }]} /> : null}
       </div>
+      ) : null}
 
-      <div className="local-payment-layer" aria-label="待核对支付异常">
-        <Typography.Text strong>待核对异常（只读）</Typography.Text>
+      {hasConflict ? <div className="local-payment-layer" aria-label="待核对支付异常">
+        <Typography.Text strong>支付异常</Typography.Text>
         {hasConflict ? (
           <div className="local-payment-exceptions">
             {section.online.conflicts.map((conflict) => (
@@ -409,22 +371,15 @@ export function OrderPaymentSection({ order }: { order: AdminLocalOrderDetail })
               <ReviewExceptionRow key={exception.id} exception={exception} />
             ))}
           </div>
-        ) : (
-          <Typography.Text type="secondary">当前没有待核对的支付异常。</Typography.Text>
-        )}
-        <Typography.Text type="secondary">
-          这里只展示可定位的事实与异常原因，不提供自动恢复、重新对账或冲正操作。
-        </Typography.Text>
-      </div>
+        ) : null}
+      </div> : null}
 
-      <div className="local-payment-layer local-payment-settlement" aria-label="结算口径">
+      {section.receiptTotals.onlineRealReceivedCents > 0 || section.online.intents.some((intent) => !intent.simulated && intent.channel !== null && intent.status === 'paid') ? <div className="local-payment-layer local-payment-settlement" aria-label="结算口径">
         <Space wrap size={8}>
           <Tag color="orange">银行结算：未核实</Tag>
-          <Typography.Text type="secondary">
-            渠道确认成功不等于企业银行结算到账；系统没有银行到账或结算证据，因此不展示到账/结算结论。
-          </Typography.Text>
+
         </Space>
-      </div>
+      </div> : null}
     </section>
   )
 }

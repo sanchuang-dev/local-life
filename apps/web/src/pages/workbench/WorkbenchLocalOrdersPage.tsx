@@ -14,11 +14,11 @@ import {
 import {
   formatLocalDateTime,
   formatLocalPriceCents,
-  localOrderStatusDescriptions,
   localOrderStatusLabels,
   localOrderStatusOrder,
   localOrderStatusTone,
 } from '../../components/life/localOrderLabels'
+import { workbenchPaymentLabel, workbenchOrderStatus } from '../../components/life/workbenchPayment'
 import { useStaffSession } from '../../hooks/useStaffSession'
 import { useStaffLocalOrders } from '../../hooks/useStaffLocalOrders'
 
@@ -89,13 +89,7 @@ function LocalOrdersView() {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={() => updateFilter('status', 'pending_review')}
-            className="inline-flex min-h-10 items-center rounded-full bg-[#eef7f2] px-3 text-[11px] font-semibold text-[#2d725f]"
-          >
-            待核验
-          </button>
+ 
           <button
             type="button"
             onClick={refresh}
@@ -107,9 +101,7 @@ function LocalOrdersView() {
         </div>
       </div>
 
-      <p className="mt-2 rounded-xl bg-[#fff7ec] px-3.5 py-2.5 text-[11px] leading-5 text-[#8a6132]">
-        仅显示你负责社区的登记订单。待核验订单可由当前片区网格员电话核实；核验不代表收款或业务办理完成。
-      </p>
+
 
       <div className="mt-4 space-y-3">
         <FilterChipRow
@@ -153,9 +145,7 @@ function LocalOrdersView() {
               <p className="mt-1 break-words text-[12px] leading-5 text-slate-500">
                 {state.message}
               </p>
-              <p className="mt-1 text-[11px] leading-5 text-slate-400">
-                只能处理管理员分配给该账号的社区订单；如需调整授权社区，请联系社区运营负责人。
-              </p>
+
             </section>
           ) : (
             <ErrorBlock message={state.message} onRetry={refresh} />
@@ -166,14 +156,14 @@ function LocalOrdersView() {
           hasFilters ? (
             <EmptyBlock
               title="当前筛选下没有订单"
-              description="可以更换订单状态或社区筛选，或清除筛选查看授权社区内的全部订单。"
+              description="可调整筛选条件。"
               actionLabel="清除筛选"
               onAction={() => setSearchParams(new URLSearchParams(), { replace: true })}
             />
           ) : (
             <EmptyBlock
-              title="授权社区内还没有登记订单"
-              description="居民在「惠生活」登记订单后会出现在这里。工作台不会补造订单或显示其他社区的订单。"
+              title="暂无社区订单"
+              description="可刷新查看新订单。"
               actionLabel="刷新"
               onAction={refresh}
             />
@@ -181,7 +171,9 @@ function LocalOrdersView() {
         ) : null}
 
         {state.status === 'ready'
-          ? state.items.map((order) => (
+          ? state.items.map((order) => {
+            const paymentStatus = workbenchOrderStatus(order)
+            return (
               <Link
                 key={order.id}
                 to={`/workbench/local-orders/${order.id}`}
@@ -200,11 +192,11 @@ function LocalOrdersView() {
                       <p className="min-w-0 truncate text-[14px] font-semibold text-slate-800">
                         {order.snapshot.productName}
                       </p>
-                      <CrmBadge tone={localOrderStatusTone(order.status)}>
-                        {localOrderStatusLabels[order.status]}
+                      <CrmBadge tone={paymentStatus?.tone ?? localOrderStatusTone(order.status)}>
+                        {paymentStatus?.label ?? localOrderStatusLabels[order.status]}
                       </CrmBadge>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-400">
+                    <p className="mt-0.5 break-words text-[12px] text-slate-500">
                       {order.community.name} ·{' '}
                       {order.resident.displayName ?? '未命名居民'} · 登记{' '}
                       {formatLocalDateTime(order.createdAt)}
@@ -213,12 +205,12 @@ function LocalOrdersView() {
                       {order.snapshot.quantity} 件 ×{' '}
                       {formatLocalPriceCents(order.snapshot.unitPriceCents)}
                       <span className="ml-1.5 font-semibold text-[#8a6132]">
-                        合计 {formatLocalPriceCents(order.snapshot.totalCents)}
+                        应付 {formatLocalPriceCents(order.snapshot.netPayableCents)}
                       </span>
                     </p>
                     <div className="mt-1.5 flex items-start justify-between gap-2">
-                      <p className="min-w-0 break-words text-[10px] leading-4 text-slate-400">
-                        {localOrderStatusDescriptions[order.status]}
+                      <p className="min-w-0 break-words text-[12px] leading-5 text-slate-500">
+                        {paymentStatus?.label === workbenchPaymentLabel(order) || (!order.payment && order.status === 'pending_review') ? null : workbenchPaymentLabel(order)}
                       </p>
                       <ChevronRight
                         size={15}
@@ -229,7 +221,7 @@ function LocalOrdersView() {
                   </div>
                 </div>
               </Link>
-            ))
+            )})
           : null}
       </div>
 

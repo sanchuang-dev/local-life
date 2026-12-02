@@ -68,6 +68,8 @@ export function useStaffLocalOrders({
     requestVersion.current = version
     const controller = new AbortController()
     setState({ status: 'loading' })
+    setLoadingMore(false)
+    setLoadMoreError(null)
 
     listStaffLocalOrders({ page: 1, pageSize: PAGE_SIZE, communityId, status }, controller.signal)
       .then((response) => {
@@ -97,11 +99,13 @@ export function useStaffLocalOrders({
 
   const loadMore = useCallback(() => {
     if (loadingMore || state.status !== 'ready' || !state.hasMore) return
+    const version = requestVersion.current
     const page = Math.floor(state.items.length / PAGE_SIZE) + 1
     setLoadingMore(true)
     setLoadMoreError(null)
     listStaffLocalOrders({ page, pageSize: PAGE_SIZE, communityId, status })
       .then((response) => {
+        if (version !== requestVersion.current) return
         setState((current) => {
           if (current.status !== 'ready') return current
           const items = [...current.items, ...response.items]
@@ -114,9 +118,9 @@ export function useStaffLocalOrders({
         })
       })
       .catch((cause: unknown) => {
-        setLoadMoreError(describeLocalError(cause, '加载更多订单失败'))
+        if (version === requestVersion.current) setLoadMoreError(describeLocalError(cause, '加载更多订单失败'))
       })
-      .finally(() => setLoadingMore(false))
+      .finally(() => { if (version === requestVersion.current) setLoadingMore(false) })
   }, [loadingMore, state, communityId, status])
 
   return { state, reload, loadMore, loadingMore, loadMoreError }
@@ -151,7 +155,7 @@ export function useStaffLocalOrder({
     setState({ status: 'loading' })
 
     getStaffLocalOrder(orderId, controller.signal)
-      .then((order) => setState({ status: 'ready', order }))
+      .then((order) => { if (!controller.signal.aborted) setState({ status: 'ready', order }) })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return
         setState({

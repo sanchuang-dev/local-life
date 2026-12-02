@@ -22,6 +22,7 @@ import {
   type LocalOrderSummary,
   type LocalOrderTransitionStatus,
   type PaymentStatus,
+  type PaymentChannel,
 } from '@sanchuang-dev/local-life-contracts'
 import { useAdminAuth } from '../app/auth-context'
 import { PageHeader } from '../components/PageHeader'
@@ -100,7 +101,7 @@ const PAYMENT_MODE_OPTIONS = [
 
 const CHANNEL_LABELS = {
   mock: '模拟渠道',
-  wechat_jsapi: '微信 JSAPI',
+  wechat_jsapi: '微信支付',
 } as const
 
 const RECORD_SOURCE_META = {
@@ -114,6 +115,7 @@ const EVENT_LABELS: Record<string, string> = {
   'order.status_changed': '处理状态变更',
   'order.verified': '运营人工核验通过',
   'order.rejected': '审核未通过',
+  'order.online_completed': '在线交易完成',
 }
 
 /**
@@ -178,6 +180,7 @@ interface OrderFilters {
   status?: LocalOrderStatus
   /** PAY-08 payment-fact filters; all executed server-side. */
   paymentStatus?: PaymentStatus
+  paymentChannel?: PaymentChannel
   paymentMode?: 'simulated' | 'real'
   merchantOrderNo?: string
   providerTransactionId?: string
@@ -191,6 +194,7 @@ const initialFilters: OrderFilters = {
   communityId: undefined,
   status: undefined,
   paymentStatus: undefined,
+  paymentChannel: undefined,
   paymentMode: undefined,
   merchantOrderNo: undefined,
   providerTransactionId: undefined,
@@ -234,7 +238,7 @@ export function OrdersPage() {
           <Result
             status="403"
             title="网格员没有后台订单核验权限"
-            subTitle="后台 /admin/local-orders 拒绝网格员；即使直接访问该地址，服务端同样返回 403。请使用移动端工作台处理你授权社区内的订单。"
+            subTitle="请在移动端工作台处理订单。"
           />
         </div>
       </div>
@@ -296,6 +300,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
         status: query.filters.status,
         keyword: query.filters.keyword?.trim() || undefined,
         paymentStatus: query.filters.paymentStatus,
+        paymentChannel: query.filters.paymentChannel,
         paymentMode: query.filters.paymentMode,
         merchantOrderNo: query.filters.merchantOrderNo?.trim() || undefined,
         providerTransactionId: query.filters.providerTransactionId?.trim() || undefined,
@@ -378,14 +383,15 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
     setRejectError(null)
   }
 
-  const allowedTransitions = detail
+  const manualAllowed = detail?.paymentSection.manualPaymentAllowed === true
+  const allowedTransitions = detail && manualAllowed
     ? LOCAL_ORDER_STATUS_TRANSITIONS[detail.status].filter(
         (status): status is LocalOrderTransitionStatus => status !== 'verified',
       )
     : []
 
   const performTransition = async (status: LocalOrderTransitionStatus, note?: string) => {
-    if (!detail) return
+    if (!detail || detail.paymentSection.manualPaymentAllowed !== true) return
     setTransitioning(true)
     setActionError(null)
     try {
@@ -411,7 +417,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
   }
 
   const requestTransition = (status: LocalOrderTransitionStatus) => {
-    if (!detail) return
+    if (!detail || detail.paymentSection.manualPaymentAllowed !== true) return
     if (status === 'rejected') {
       // A rejection needs a written reason, so it gets an inline box in the
       // drawer instead of a confirm dialog: the field and the submit button are
@@ -429,11 +435,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
         <div className="local-confirm-body">
           <p>商品：{current.snapshot.productName}</p>
           <p>居民：{personName(current.resident)}</p>
-          {status === 'pending_review' ? (
-            <p>
-              提交后由运营员在后台做人工核验；核验通过只代表订单事实被人工确认，不代表收款或业务办理已完成。
-            </p>
-          ) : null}
+
         </div>
       ),
       okText: '确认提交',
@@ -453,7 +455,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
   }
 
   const performReview = async (decision: 'verify' | 'reject') => {
-    if (!detail) return
+    if (!detail || detail.paymentSection.manualPaymentAllowed !== true) return
     const note = reviewNote.trim()
     if (note.length < 2) {
       setReviewError('核验备注必填（至少 2 个字符）；驳回时必须写明原因。')
@@ -472,7 +474,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
       setReviewNote('')
       message.success(
         decision === 'verify'
-          ? '已完成运营人工核验：订单状态为「人工核验通过」。这不代表收款或业务办理已完成。'
+          ? '核验通过。'
           : '已驳回该订单。',
       )
       refreshList()
@@ -511,7 +513,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
     },
     {
       key: 'snapshot',
-      title: '登记快照',
+      title: '商品金额',
       render: (_value, row) => (
         <Space orientation="vertical" size={2}>
           <span>
@@ -594,7 +596,11 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
     { key: 'communityId', label: '社区', kind: 'select', options: communityOptions },
     { key: 'status', label: '状态', kind: 'status', options: STATUS_OPTIONS },
     { key: 'paymentStatus', label: '支付状态', kind: 'status', options: PAYMENT_STATUS_OPTIONS },
-    { key: 'paymentMode', label: '支付模式', kind: 'select', options: PAYMENT_MODE_OPTIONS },
+    { key: 'paymentChannel', label: '支付渠道', kind: 'select', options: [
+      { label: '微信支付', value: 'wechat_jsapi' },
+      { label: '模拟支付', value: 'mock' },
+    ] },
+    { key: 'paymentMode', label: '支付模式', kind: 'select', options: PAYMENT_MODE_OPTIONS, advanced: true },
     {
       key: 'merchantOrderNo',
       label: '商户订单号',
@@ -607,19 +613,18 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
       label: '渠道交易号',
       kind: 'text',
       advanced: true,
-      placeholder: '完整渠道交易号（服务端精确匹配）',
+      placeholder: '完整渠道交易号',
     },
     { key: 'orderDate', label: '登记日期', kind: 'dateRange', advanced: true },
   ]
 
-  const canReview = detail?.status === 'pending_review'
+  const canReview = manualAllowed && detail?.status === 'pending_review'
+  const showManualReceipt = detail !== null && (detail.paymentSection.manual.receipts.length > 0 ||
+    (manualAllowed && detail.status === 'verified'))
 
   return (
     <div className="page">
-      <PageHeader
-        title="订单管理"
-        description="查询居民登记的本地商品订单、处理状态、人工核验与收款凭据。价格以登记时冻结的快照为准；「人工核验通过」只是对订单事实的人工确认，不代表收款或业务办理已完成。订单详情的支付信息为只读：人工线下收款与在线渠道支付分层展示，渠道支付已确认不代表企业银行结算到账。"
-      />
+      <PageHeader title="订单管理" description="本地商品订单" />
 
       <div className="page-stack">
         {!isAdmin ? (
@@ -631,7 +636,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
               assigned.length > 0
                 ? `仅能查看与处理管理员分配的社区（${assigned
                     .map((item) => item.name)
-                    .join('、')}）订单；服务端同样会校验社区范围。`
+                    .join('、')}）订单。`
                 : '当前账号尚未被分配社区，暂时无法查看订单，请联系管理员。'
             }
           />
@@ -672,17 +677,12 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
           errorTitle={listErrorTitle(listError)}
           emptyText={
             <div className="local-empty">
-              <p>当前筛选条件下没有居民登记订单。</p>
-              <p className="local-empty-hint">
-                居民在 H5「惠生活」提交办理意向后，订单会出现在这里。
-              </p>
+              <p>暂无符合条件的订单。</p>
             </div>
           }
           rowActions={(row) => [
             { key: 'detail', label: '详情', onClick: () => void loadDetail(row.id) },
-            ...(row.status === 'pending_review'
-              ? [{ key: 'review', label: '人工核验', onClick: () => void loadDetail(row.id) }]
-              : []),
+
           ]}
           renderCard={(row) => (
             <Space orientation="vertical" size={4} style={{ width: '100%' }}>
@@ -698,6 +698,13 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
               <Typography.Text type="secondary">
                 {row.snapshot.quantity} 件 × {formatPrice(row.snapshot.unitPriceCents)} ={' '}
                 {formatPrice(row.snapshot.totalCents)}
+              </Typography.Text>
+              <Typography.Text type="secondary">
+                {row.payment
+                  ? row.payment.channel === null
+                    ? '零元券单已完成（无现金）'
+                    : `${CHANNEL_LABELS[row.payment.channel]} · ${PAYMENT_STATUS_META[row.payment.status].label}${row.payment.simulated ? '（测试）' : ''}`
+                  : '未发起在线支付'}
               </Typography.Text>
               <Typography.Text type="secondary">
                 {RECORD_SOURCE_META[row.recordSource]} · {formatDateTime(row.createdAt)}
@@ -742,7 +749,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
                     {ORDER_STATUS_META[detail.status].label}
                   </Tag>
                 </Descriptions.Item>
-                <Descriptions.Item label="商品快照">
+                <Descriptions.Item label="商品明细">
                   <div className="local-snapshot">
                     <span className="local-snapshot-item">
                       <span className="local-snapshot-item-label">名称</span>
@@ -797,16 +804,14 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
                 </Descriptions.Item>
               </Descriptions>
 
-              <PageInfoAlert inline
-                style={{ marginTop: 12 }}
-                type="info"
-                showIcon
-                title="本订单只登记办理意向"
-                description="本平台不收款、不代办业务；「人工核验通过」是运营员对订单事实的人工确认。"
-              />
+
             </section>
 
             <OrderPaymentSection order={detail} />
+            {!manualAllowed && ['registered', 'processing', 'pending_review'].includes(detail.status) ? (
+              <Alert type="warning" showIcon title="付款状态未确认或存在支付异常，暂勿人工处理。"
+                action={<Button size="small" onClick={() => void loadDetail(detail.id, true)}>刷新订单</Button>} />
+            ) : null}
 
             {allowedTransitions.length > 0 ? (
               <section className="local-section" aria-label="订单状态处理">
@@ -834,7 +839,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
                       showCount
                       aria-label="未通过原因"
                       value={rejectNote}
-                      placeholder="请填写未通过原因（必填，会保留在订单时间线中）"
+                      placeholder="未通过原因（必填）"
                       onChange={(event) => {
                         setRejectNote(event.target.value)
                         setRejectError(null)
@@ -875,18 +880,13 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
                     {detail.verification.note}
                   </Descriptions.Item>
                 </Descriptions>
-                <Typography.Text type="secondary">
-                  该结论仅为人工事实核验，不代表收款、成交或业务办理已完成。
-                </Typography.Text>
+                <Typography.Text type="secondary">核验不代表收款。</Typography.Text>
               </section>
             ) : null}
 
             {canReview ? (
               <section className="local-section local-review-box" aria-label="运营人工核验">
                 <Typography.Title level={5}>运营人工核验</Typography.Title>
-                <Typography.Text type="secondary">
-                  核验通过后订单进入「人工核验通过」；驳回会保留备注原因。两者都会写入订单时间线。
-                </Typography.Text>
                 <Input.TextArea
                   rows={3}
                   maxLength={500}
@@ -923,14 +923,15 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
               </section>
             ) : null}
 
-            <OrderReceiptSection
+            {showManualReceipt ? <OrderReceiptSection
+              readOnly={!manualAllowed}
               orderId={detail.id}
               refreshKey={detail.updatedAt}
               csrfToken={session.csrfToken}
               defaultStaffId={session.staff.id}
               staffOptions={receiptStaffOptions}
               gridStaffOptions={receiptGridStaffOptions}
-            />
+            /> : null}
 
             <section className="local-section" aria-label="订单时间线">
               <Typography.Title level={5}>订单时间线</Typography.Title>
