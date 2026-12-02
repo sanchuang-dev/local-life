@@ -12,5 +12,13 @@ export function workbenchPaymentLabel(order: Pick<LocalOrderSummary, 'status' | 
   if (payment?.status === 'pending') return payment.simulated ? '待模拟支付' : '待支付'
   if (payment?.status === 'failed') return '支付失败'
   if (payment?.status === 'closed') return '支付已关闭'
-  return '未发起在线支付'
+  return order.status === 'pending_review' ? '待人工核验' : '未发起在线支付'
+}
+
+/** A payment in flight takes precedence over the old manual workflow label. */
+export function workbenchOrderStatus(order: Pick<LocalOrderSummary, 'status' | 'payment'>) {
+  if (order.status === 'online_completed') return { label: order.payment?.simulated ? '模拟交易' : order.payment?.channel === null ? '已兑换' : '交易完成', tone: 'mint' as const }
+  if (order.payment?.status === 'pending' && ['registered', 'processing', 'pending_review'].includes(order.status)) return { label: '待支付', tone: 'amber' as const }
+  if (order.payment?.status === 'paid' || order.payment?.status === 'confirming') return { label: '支付确认中', tone: 'amber' as const }
+  return null
 }

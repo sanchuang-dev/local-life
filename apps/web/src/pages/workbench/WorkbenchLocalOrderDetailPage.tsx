@@ -21,7 +21,7 @@ import {
   secondaryButtonClassName,
   type TimelineEntry,
 } from '../../components/crm/WorkbenchUi'
-import { workbenchPaymentLabel } from '../../components/life/workbenchPayment'
+import { workbenchPaymentLabel, workbenchOrderStatus } from '../../components/life/workbenchPayment'
 import { describeOrderAttribution } from '../../components/life/localOrderAttribution'
 import {
   formatLocalDateTime,
@@ -77,6 +77,7 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
   const [verifyDecision, setVerifyDecision] = useState<'verify' | 'reject' | null>(null)
   const isGridWorker = session?.staff.role === 'grid_worker'
 
+  const paymentStatus = workbenchOrderStatus(order)
   const manualAllowed = order.manualPaymentAllowed === true
   const canVerify = manualAllowed && isGridWorker && order.status === 'pending_review'
   const actions = manualAllowed ? localOrderTransitionActions(order.status).filter((action) =>
@@ -126,7 +127,7 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
     if (!canVerify || busy || verifying) return
     const note = verifyNote.trim()
     if (note.length < 2) {
-      setVerifyError('核验备注必填（至少 2 个字符）；拒绝时必须写明原因。')
+      setVerifyError('请填写核验结果或拒绝原因（至少 2 字）。')
       return
     }
     setVerifyError(null)
@@ -168,8 +169,8 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
               {order.community.name} · 订单 {order.id.slice(0, 8)}…
             </p>
           </div>
-          <CrmBadge tone={localOrderStatusTone(order.status)}>
-            {localOrderStatusLabels[order.status]}
+          <CrmBadge tone={paymentStatus?.tone ?? localOrderStatusTone(order.status)}>
+            {paymentStatus?.label ?? localOrderStatusLabels[order.status]}
           </CrmBadge>
         </div>
 
@@ -183,7 +184,7 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
         </div>
         {!manualAllowed && ['registered', 'processing', 'pending_review'].includes(order.status) ? (
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[12px] leading-5 text-amber-800">支付待核对，暂不可人工处理。</p>
+            <p className="text-[12px] leading-5 text-amber-800">{order.payment?.status === 'pending' ? '等待居民付款。' : '支付待核对，暂不可人工处理。'}</p>
             <button type="button" onClick={onUpdated} className="min-h-11 px-2 text-[12px] font-semibold text-teal-700">刷新订单</button>
           </div>
         ) : null}
@@ -223,7 +224,6 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
           ) : null}
           <InfoRow label="消费团归属" value={describeOrderAttribution(order)} />
           <InfoRow label="登记时间" value={formatLocalDateTime(order.createdAt)} />
-          <InfoRow label="最后更新" value={formatLocalDateTime(order.updatedAt)} />
         </dl>
       </section>
 
@@ -287,7 +287,7 @@ function OrderContent({ order, onUpdated }: { order: LocalOrderDetail; onUpdated
                 setVerifyError(null)
               }}
               className={`${inputClassName} resize-none py-2.5`}
-              placeholder="记录电话核实结果；拒绝时必须写明原因"
+              placeholder="核验结果或拒绝原因"
             />
           </Field>
           {verifyError ? (

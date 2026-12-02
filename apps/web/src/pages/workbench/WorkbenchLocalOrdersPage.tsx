@@ -18,7 +18,7 @@ import {
   localOrderStatusOrder,
   localOrderStatusTone,
 } from '../../components/life/localOrderLabels'
-import { workbenchPaymentLabel } from '../../components/life/workbenchPayment'
+import { workbenchPaymentLabel, workbenchOrderStatus } from '../../components/life/workbenchPayment'
 import { useStaffSession } from '../../hooks/useStaffSession'
 import { useStaffLocalOrders } from '../../hooks/useStaffLocalOrders'
 
@@ -163,7 +163,7 @@ function LocalOrdersView() {
           ) : (
             <EmptyBlock
               title="暂无社区订单"
-              description="暂时没有订单。"
+              description="可刷新查看新订单。"
               actionLabel="刷新"
               onAction={refresh}
             />
@@ -171,7 +171,9 @@ function LocalOrdersView() {
         ) : null}
 
         {state.status === 'ready'
-          ? state.items.map((order) => (
+          ? state.items.map((order) => {
+            const paymentStatus = workbenchOrderStatus(order)
+            return (
               <Link
                 key={order.id}
                 to={`/workbench/local-orders/${order.id}`}
@@ -190,11 +192,11 @@ function LocalOrdersView() {
                       <p className="min-w-0 truncate text-[14px] font-semibold text-slate-800">
                         {order.snapshot.productName}
                       </p>
-                      <CrmBadge tone={localOrderStatusTone(order.status)}>
-                        {localOrderStatusLabels[order.status]}
+                      <CrmBadge tone={paymentStatus?.tone ?? localOrderStatusTone(order.status)}>
+                        {paymentStatus?.label ?? localOrderStatusLabels[order.status]}
                       </CrmBadge>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-400">
+                    <p className="mt-0.5 break-words text-[12px] text-slate-500">
                       {order.community.name} ·{' '}
                       {order.resident.displayName ?? '未命名居民'} · 登记{' '}
                       {formatLocalDateTime(order.createdAt)}
@@ -207,8 +209,8 @@ function LocalOrdersView() {
                       </span>
                     </p>
                     <div className="mt-1.5 flex items-start justify-between gap-2">
-                      <p className="min-w-0 break-words text-[10px] leading-4 text-slate-400">
-                        {workbenchPaymentLabel(order)}
+                      <p className="min-w-0 break-words text-[12px] leading-5 text-slate-500">
+                        {paymentStatus?.label === workbenchPaymentLabel(order) || (!order.payment && order.status === 'pending_review') ? null : workbenchPaymentLabel(order)}
                       </p>
                       <ChevronRight
                         size={15}
@@ -219,7 +221,7 @@ function LocalOrdersView() {
                   </div>
                 </div>
               </Link>
-            ))
+            )})
           : null}
       </div>
 

@@ -1109,7 +1109,7 @@ test('PAY-08 back-office payment read', async (t) => {
       assert.equal(response.status, 200)
       const body = await response.json()
       assert.equal(localOrderDetailSchema.parse(body).manualPaymentAllowed, allowed)
-      assert.equal('paymentSection' in body, false)
+      assert.equal(Object.hasOwn(body as object, 'paymentSection'), false)
     }
   })
 
