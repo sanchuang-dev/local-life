@@ -258,9 +258,10 @@ export function useMyLocalOrder({
   }, [orderId, sessionKey, authLoading, reloadToken])
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), [])
-  const refreshNow = useCallback(async (): Promise<LocalOrderDetail | null> => {
+  const refreshNow = useCallback(async (signal?: AbortSignal): Promise<LocalOrderDetail | null> => {
     if (!orderId || !sessionKey) return null
-    const order = await getMyLocalOrder(orderId)
+    const order = await getMyLocalOrder(orderId, signal)
+    if (signal?.aborted) return null
     setState({ status: 'ready', order })
     return order
   }, [orderId, sessionKey])
