@@ -624,9 +624,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
 
   return (
     <div className="page">
-      <PageHeader
-        title="订单管理"
-      />
+      <PageHeader title="订单管理" description="本地商品订单" />
 
       <div className="page-stack">
         {!isAdmin ? (
