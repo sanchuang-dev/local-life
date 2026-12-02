@@ -13,6 +13,7 @@ import type { useResidentAuth } from '../../hooks/useResidentAuth'
 import { ActivityLoginCard } from './ActivityLoginCard'
 import { ActivityLoginSuccessNotice } from './ActivityLoginResult'
 import type { ActivityLoginResult } from './loginReturn'
+import type { InviteCommunityGate } from './InviteCommunityBinding'
 
 type ResidentAuth = ReturnType<typeof useResidentAuth>
 type Participation = ReturnType<typeof useActivityParticipation>
@@ -40,6 +41,7 @@ type ParticipationTeamCardProps = {
    */
   loginResult?: ActivityLoginResult
   onShare: () => void
+  communityGate?: InviteCommunityGate | null
 }
 
 const cardClassName =
@@ -90,6 +92,7 @@ export function ParticipationTeamCard({
   inviteInvalid,
   loginResult = null,
   onShare,
+  communityGate,
 }: ParticipationTeamCardProps) {
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const loadState = participation.state
@@ -188,53 +191,48 @@ export function ParticipationTeamCard({
     seatsChip = team ? `${team.seatsFilled} / ${team.seatsTotal}` : null
 
     if (!member) {
-      const remainingSeats = team ? Math.max(0, team.seatsTotal - team.seatsFilled) : 3
+      const canAct = data.joinable && (!communityGate || Boolean(communityGate.action))
       heading = inviteCode ? '接受邀请，加入三人团' : '参与本活动，组成三人团'
-      description =
-        '每团 3 人，确认参与后占用一个席位。'
+      description = inviteCode ? '加入后不能换团。' : '每团 3 人，确认参与后占用一个席位。'
       statusChip = {
-        text: data.joinable ? '可参与' : '暂不可参与',
-        tone: data.joinable ? 'teal' : 'slate',
+        text: canAct && !communityGate ? '可参与' : '暂不可参与',
+        tone: canAct && !communityGate ? 'teal' : 'slate',
       }
       body = (
         <>
-          {inviteCode ? (
-            <p className="mt-3 rounded-xl bg-[#fff7ec] px-3 py-2.5 text-[12px] leading-5 text-[#8a6132]">
-              你通过邀请链接进入。确认参与后，本场活动的邀请归属会记录为这次邀请，之后打开其他链接不会改变归属。
-            </p>
-          ) : null}
           {inviteInvalid ? (
             <p className="mt-3 rounded-xl bg-[#fff7f0] px-3 py-2.5 text-[12px] leading-5 text-[#7a4a2c]">
-              邀请链接中的邀请参数无效，本次不会记录邀请归属；你仍可以自行参与。
+              邀请链接无效，你仍可以自行组团。
             </p>
           ) : null}
           <button
             type="button"
-            disabled={!data.joinable || participation.confirming}
-            onClick={() => void handleConfirm()}
+            disabled={!canAct || participation.confirming}
+            onClick={() => {
+              if (communityGate) communityGate.action?.()
+              else void handleConfirm()
+            }}
             className={`activity-themed-cta mt-3 flex min-h-[48px] w-full items-center justify-center rounded-xl px-4 text-[14px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${
-              data.joinable
+              canAct
                 ? 'text-white disabled:cursor-wait disabled:opacity-70'
                 : 'cursor-not-allowed bg-slate-100 text-slate-500'
             }`}
           >
             {participation.confirming
               ? '正在提交…'
-              : inviteCode
-                ? '确认接受邀请并参与'
-                : '确认参与本活动'}
+              : communityGate
+                ? communityGate.label
+                : inviteCode
+                  ? '确认加入'
+                  : '确认参与本活动'}
           </button>
           {!data.joinable ? (
             <p className="mt-2 text-[12px] leading-5 text-[#8a6132]" role="status">
               {unavailableText(data)}
             </p>
-          ) : (
-            <p className="mt-2 text-[11px] leading-4 text-slate-400">
-              {inviteCode
-                ? '本团当前还有 ' + remainingSeats + ' 个空席；确认后你将成为其中一员。'
-                : '确认后你将成为本场三人团的发起人，并占用一席。'}
-            </p>
-          )}
+          ) : communityGate?.message ? (
+            <p className="mt-2 text-[12px] leading-5 text-[#8a6132]" role="status">{communityGate.message}</p>
+          ) : null}
         </>
       )
     } else if (!team) {
