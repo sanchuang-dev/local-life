@@ -32,6 +32,7 @@ import {
   type RewardEventKind,
   type RewardGrantStatus,
   type RewardRedeemResponse,
+  type RewardRedeemPreview,
   type TeamRewardState,
 } from '@sanchuang-dev/local-life-contracts'
 import type { AppDatabase } from '../db/client.js'
@@ -2240,6 +2241,40 @@ export interface RedeemCredentialInput {
   code: string
   note?: string
   now?: Date
+}
+
+/** Read-only confirmation data. The existing redemption transaction is still
+ * the sole authority to consume a code and rechecks scope, expiry and status. */
+export function previewRewardRedemption(
+  db: AppDatabase,
+  actor: RewardStaffActor,
+  input: RedeemCredentialInput,
+): RewardRedeemPreview {
+  const now = input.now ?? new Date()
+  const parsed = credentialCodeSchema.safeParse(input.code)
+  if (!parsed.success) throw new RewardError(400, API_ERROR_CODES.invalidRequest, 'code_invalid', '核销码格式不正确')
+  const row = db.select(credentialSelection()).from(activityRewardCodes)
+    .where(eq(activityRewardCodes.codeHash, hashCredentialCode(parsed.data))).get()
+  if (!row) throw new RewardError(404, API_ERROR_CODES.redemptionCodeInvalid, 'code_invalid', '核销码无效')
+  const activity = requireActivity(db, row.activityId)
+  requireStaffScope(db, actor, activity.communityId, activity.id, now)
+  if (row.status === 'redeemed') throw new RewardError(409, API_ERROR_CODES.rewardAlreadyRedeemed, 'reward_already_redeemed', '该核销码已被核销')
+  if (row.status === 'expired') throw new RewardError(400, API_ERROR_CODES.redemptionCodeExpired, 'code_expired', '核销码已过期')
+  if (row.status !== 'active') throw new RewardError(404, API_ERROR_CODES.redemptionCodeInvalid, 'code_invalid', '核销码已失效')
+  const lifecycle = lifecycleBlockReason(activity, now)
+  if (lifecycle !== null) throw new RewardError(409, API_ERROR_CODES.rewardUnavailable, lifecycle, '活动已暂停或结束，无法核销')
+  if (row.expiresAt.getTime() <= now.getTime()) throw new RewardError(400, API_ERROR_CODES.redemptionCodeExpired, 'code_expired', '核销码已过期')
+  const grant = selectGrant(db, row.grantId)
+  if (!grant || grant.status !== 'granted') throw new RewardError(409, API_ERROR_CODES.conflict, 'not_eligible', '奖励已失效，无法核销')
+  return {
+    activityId: activity.id,
+    teamId: grant.teamId,
+    prizeName: grant.prizeName,
+    quantity: grant.quantity,
+    recipientDisplayName: grant.recipientDisplayName,
+    maskedCode: maskCredentialCode(row.codeSuffix),
+    expiresAt: iso(row.expiresAt),
+  }
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   activityRewardGrantSchema,
   adminActivityCheckinListSchema,
   adminActivityRewardOverviewSchema,
+  rewardRedeemPreviewSchema,
   rewardRedeemResponseSchema,
   teamRewardStateSchema,
   type ActivityCheckinState,
@@ -749,6 +750,21 @@ test('redeem is exactly once; forged, superseded and cross-community codes are r
   })
   await expectError(malformed, 400, API_ERROR_CODES.invalidRequest, 'malformed code')
 
+  // Preview is read-only, scope checked, and not itself a redemption.
+  const noStaff = await api(app, 'POST', '/rewards/redeem/preview', { session: residents[0]!, body: { code } })
+  await expectError(noStaff, 401, API_ERROR_CODES.unauthorized, 'resident cannot inspect staff redemption')
+  const previewDenied = await api(app, 'POST', '/rewards/redeem/preview', { session: fixture.otherGrid, body: { code } })
+  await expectError(previewDenied, 403, API_ERROR_CODES.forbidden, 'preview outside assigned community')
+  const preview = await api(app, 'POST', '/rewards/redeem/preview', { session: fixture.grid, body: { code } })
+  assert.equal(preview.status, 200)
+  const details = rewardRedeemPreviewSchema.parse(await preview.json())
+  assert.equal(details.quantity, 1)
+  assert.equal(details.activityId, activityId)
+  assert.equal(details.recipientDisplayName, '居民甲')
+  assert.equal(details.maskedCode.slice(-4), code.slice(-4))
+  const beforeRedeem = await api(app, 'GET', `/admin/activities/${activityId}/rewards`, { session: fixture.operator })
+  assert.equal(adminActivityRewardOverviewSchema.parse(await beforeRedeem.json()).counts.grantsRedeemed, 0)
+
   // The assigned grid worker of the activity's community may redeem.
   const redeemed = await api(app, 'POST', '/rewards/redeem', {
     session: fixture.grid,
@@ -768,6 +784,8 @@ test('redeem is exactly once; forged, superseded and cross-community codes are r
     body: { code },
   })
   await expectError(repeated, 409, API_ERROR_CODES.rewardAlreadyRedeemed, 'repeat redemption')
+  const consumedPreview = await api(app, 'POST', '/rewards/redeem/preview', { session: fixture.grid, body: { code } })
+  await expectError(consumedPreview, 409, API_ERROR_CODES.rewardAlreadyRedeemed, 'already redeemed preview')
 
   const overview = await api(app, 'GET', `/admin/activities/${activityId}/rewards`, {
     session: fixture.operator,
