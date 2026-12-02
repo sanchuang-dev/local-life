@@ -7,6 +7,9 @@ import {
   paymentCapabilitiesSchema,
   paymentConfirmationResponseSchema,
   paymentIntentCreateResponseSchema,
+  paymentPrepayRequestSchema,
+  paymentPrepayResponseSchema,
+  type PaymentPrepayResponse,
   type LocalOrderDetail,
   type MockPaymentAction,
   type PaymentCapabilities,
@@ -33,6 +36,7 @@ export function getPaymentCapabilities(signal?: AbortSignal): Promise<PaymentCap
 export function createMyPaymentIntent(
   csrfToken: string,
   input: { localOrderId: string; channel: PaymentChannel; idempotencyKey: string },
+  signal?: AbortSignal,
 ): Promise<PaymentIntentCreateResponse> {
   return requestLocal(
     `${API_PREFIX}${PAYMENT_ROUTES.createIntent}`,
@@ -42,6 +46,7 @@ export function createMyPaymentIntent(
       method: 'POST',
       csrfToken,
       body: createPaymentIntentRequestSchema.parse(input),
+      signal,
     },
   )
 }
@@ -81,5 +86,19 @@ export function completeMyZeroAmountOrder(
     },
     '零元订单完成结果',
     { method: 'POST', csrfToken },
+  )
+}
+
+/** PAY-10: request only an owned intent's short-lived invocation credentials. */
+export function createMyWechatPrepay(
+  csrfToken: string,
+  paymentIntentId: string,
+  signal?: AbortSignal,
+): Promise<PaymentPrepayResponse> {
+  return requestLocal(
+    `${API_PREFIX}${fillRoute(PAYMENT_ROUTES.wechatJsapiPrepay, ':paymentIntentId', paymentIntentId)}`,
+    paymentPrepayResponseSchema,
+    '微信预支付结果',
+    { method: 'POST', csrfToken, body: paymentPrepayRequestSchema.parse({}), signal },
   )
 }

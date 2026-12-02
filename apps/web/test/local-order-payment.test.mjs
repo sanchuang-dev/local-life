@@ -75,10 +75,19 @@ test('capability labels are driven by server availability, not user agent alone'
     wechatUnavailableReason: 'not_configured',
   }
   const action = paymentActionLabel(none, 2980, false)
-  assert.equal(action.disabledReason, '支付服务暂未配置，当前仅能登记订单。')
+  assert.equal(action.disabledReason, '暂不支持在线支付。')
 })
 
 test('WeChat detection is presentation only', () => {
   assert.equal(isWechatBrowser('Mozilla/5.0 MicroMessenger/8.0'), true)
   assert.equal(isWechatBrowser('Mozilla/5.0 Safari/605.1'), false)
+})
+
+
+test('WeChat payment shows the amount without internal accounting jargon', () => {
+  const cap = { mockAvailable: false, wechatJsapiAvailable: true }
+  assert.deepEqual(paymentActionLabel(cap, 2980, true), { label: '微信支付 ¥29.80', disabledReason: null })
+  assert.match(paymentActionLabel(cap, 2980, false).disabledReason, /微信/)
+  assert.match(localOrderPaymentDisplay(summary({ payment: { status: 'paid' } })).description, /请勿重复付款/)
+  assert.match(localOrderPaymentDisplay(summary({ status: 'online_completed', payment: { simulated: true } })).description, /未实际扣款/)
 })
