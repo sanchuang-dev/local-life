@@ -62,7 +62,7 @@ import { requireProduct, type ProductRow } from './products.js'
 import { readCouponForOrder, reserveCouponForOrder, redeemCouponForOrder } from '../purchase-reward/coupon-usage.js'
 import { assertCouponStillReservedForOrder, releaseUnpaidOrderCoupon } from '../purchase-reward/coupon-recovery.js'
 import { projectLocalOrderFacts } from '../ledger/service.js'
-import { assertManualPaymentBoundary } from '../payments/service.js'
+import { assertManualPaymentBoundary, isManualPaymentAllowed } from '../payments/service.js'
 
 /* ------------------------------- Selections ------------------------------- */
 
@@ -1105,7 +1105,10 @@ export function getStaffOrder(
 ): LocalOrderDetail {
   const row = requireOrder(db, orderId)
   assertCommunityAccess(db, actor, row.communityId)
-  return toDetail(row, db)
+  return localOrderDetailSchema.parse({
+    ...toDetail(row, db),
+    manualPaymentAllowed: isManualPaymentAllowed(db, orderId),
+  })
 }
 
 export function listOrderEvents(
