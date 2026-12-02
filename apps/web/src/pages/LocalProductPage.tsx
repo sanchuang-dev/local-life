@@ -451,7 +451,7 @@ export function LocalProductPage() {
             aria-labelledby="local-register-heading"
           >
             <h2 id="local-register-heading" className="text-[15px] font-semibold text-slate-800">
-              登记订单 / 提交办理意向
+              {canStartOnlinePayment ? '确认订单' : '登记订单 / 提交办理意向'}
             </h2>
             <p className="mt-1.5 text-[12px] leading-5 text-slate-500">
               {paymentIntro}
@@ -810,14 +810,14 @@ export function LocalProductPage() {
               >
                 <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[#225c4c]">
                   <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
-                  办理意向已登记
+                  {canStartOnlinePayment ? '订单已提交' : '办理意向已登记'}
                 </p>
                 <p className="mt-1 break-words text-[11px] leading-5 text-[#52786c]">
                   {registeredOrder.status === 'online_completed'
                     ? '订单已完成在线交易；交易结果以服务端确认与订单状态为准。'
                     : canStartOnlinePayment
                       ? '订单已提交。可在下方按实际支付能力继续付款；未完成服务端确认前不会显示交易完成。'
-                      : '订单已提交，工作人员会按登记信息联系你。当前支付服务暂未配置，这不代表业务已开通。'}
+                      : '订单已提交，请在订单详情查看可用支付方式或等待工作人员联系。'}
                 </p>
                 <p className="mt-1 break-words text-[11px] font-medium leading-5 text-[#225c4c]">
                   处理状态：{localOrderStatusLabels[registeredOrder.status]}
@@ -881,7 +881,7 @@ export function LocalProductPage() {
                 ) : attempt ? (
                   '重试登记（沿用原归属与消费券）'
                 ) : (
-                  '登记订单 / 提交办理意向'
+                  canStartOnlinePayment ? '提交订单，继续支付' : '登记订单 / 提交办理意向'
                 )}
               </button>
             ) : null}

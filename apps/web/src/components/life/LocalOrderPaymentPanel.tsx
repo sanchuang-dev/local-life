@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CheckCircle2,
   LoaderCircle,
@@ -12,6 +12,7 @@ import { useResidentAuth } from '../../hooks/useResidentAuth'
 import {
   completeMyZeroAmountOrder,
   createMyPaymentIntent,
+  createMyWechatPrepay,
   executeMyMockPayment,
 } from '../../services/localPayments'
 import { describeLocalError, isLocalApiError, newIdempotencyKey } from '../../services/localApi'
@@ -22,6 +23,7 @@ import {
   paymentActionLabel,
 } from './localOrderPayment'
 import { formatLocalPriceCents } from './localOrderLabels'
+import { invokeWechatCashier, waitForWechatCashier, waitForPaymentRead } from './wechatCashier'
 
 /**
  * Resident payment panel. It is intentionally a *state reader and action
@@ -29,7 +31,11 @@ import { formatLocalPriceCents } from './localOrderLabels'
  * facts returned by the API. A channel action only asks the server to confirm;
  * it never writes `paid` in React state.
  */
-export function LocalOrderPaymentPanel({
+export function LocalOrderPaymentPanel(props: { order: LocalOrderDetail; onRefresh: () => Promise<LocalOrderDetail | null> }) {
+  return <OrderPaymentPanel key={props.order.id} {...props} />
+}
+
+function OrderPaymentPanel({
   order,
   onRefresh,
 }: {
@@ -38,12 +44,34 @@ export function LocalOrderPaymentPanel({
 }) {
   const auth = useResidentAuth()
   const capabilities = usePaymentCapabilities()
-  const [busy, setBusy] = useState<MockPaymentAction | 'zero' | null>(null)
+  const [busy, setBusy] = useState<MockPaymentAction | 'zero' | 'wechat' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const attemptKey = useRef(newIdempotencyKey())
+  const wechatAttempt = useRef({ terminalId: '', key: newIdempotencyKey() })
+  const activeWechat = useRef<AbortController | null>(null)
+  const refreshRef = useRef(onRefresh)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [awaitingIntent, setAwaitingIntent] = useState<string | null>(null)
+  useEffect(() => { refreshRef.current = onRefresh }, [onRefresh])
+  useEffect(() => () => activeWechat.current?.abort(), [])
   const display = localOrderPaymentDisplay(order)
   const inWechat = isWechatBrowser()
   const orderPayable = ['registered', 'processing', 'pending_review'].includes(order.status)
+
+  const waitingForChannel = awaitingIntent !== null && (order.payment?.intentId !== awaitingIntent ||
+    (order.payment.status !== 'closed' && order.payment.status !== 'failed')) && order.status !== 'online_completed'
+  const needsWechatRefresh = order.payment?.channel === 'wechat_jsapi' &&
+    (order.payment.status === 'pending' || order.payment.status === 'confirming' || order.payment.status === 'paid')
+  useEffect(() => {
+    if (!needsWechatRefresh && !waitingForChannel) return
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && !activeWechat.current) {
+        void refreshRef.current().catch(() => undefined)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [needsWechatRefresh, waitingForChannel])
 
   if (display.kind === 'manual') return null
 
@@ -110,6 +138,96 @@ export function LocalOrderPaymentPanel({
     }
   }
 
+  const runWechatPayment = async () => {
+    if (activeWechat.current || busy || waitingForChannel || !orderPayable ||
+        order.snapshot.netPayableCents <= 0 || !inWechat || !auth.session ||
+        capabilities.state.status !== 'ready' || !capabilities.state.capabilities.wechatJsapiAvailable) return
+    const controller = new AbortController()
+    activeWechat.current = controller
+    const { signal } = controller
+    setBusy('wechat')
+    setNotice(null)
+    setError(null)
+    const csrf = auth.session.csrfToken
+    try {
+      const bridge = await waitForWechatCashier(signal)
+      // Re-read the owned order before any write; UI state can be stale after a
+      // previous cashier session, another tab, or a lost HTTP response.
+      const latest = await refreshRef.current()
+      if (signal.aborted) return
+      if (!latest || latest.id !== order.id) throw new Error('无法确认最新订单，请刷新后再试。')
+      if (!['registered', 'processing', 'pending_review'].includes(latest.status) ||
+          latest.snapshot.netPayableCents <= 0) return
+      const existing = latest.payment
+      if (existing?.status === 'confirming' || existing?.status === 'paid') return
+      if (existing?.status === 'pending' && existing.channel !== 'wechat_jsapi') {
+        throw new Error('该订单已有其他渠道支付单，请先核对原支付结果。')
+      }
+      let intentId: string
+      if (existing?.status === 'pending') {
+        intentId = existing.intentId
+      } else {
+        const terminalId = existing?.intentId ?? ''
+        if (wechatAttempt.current.terminalId !== terminalId) {
+          wechatAttempt.current = { terminalId, key: newIdempotencyKey() }
+        }
+        const created = await createMyPaymentIntent(csrf, {
+          localOrderId: latest.id,
+          channel: 'wechat_jsapi',
+          idempotencyKey: wechatAttempt.current.key,
+        }, signal)
+        if (signal.aborted) return
+        if (created.intent.status !== 'pending' || created.intent.channel !== 'wechat_jsapi') {
+          await refreshRef.current()
+          return
+        }
+        intentId = created.intent.id
+      }
+      const prepay = await createMyWechatPrepay(csrf, intentId, signal)
+      if (signal.aborted) return
+      if (prepay.paymentIntentId !== intentId || Date.parse(prepay.prepayExpiresAt) <= Date.now()) {
+        throw new Error('预支付凭据已失效，请核对订单状态。')
+      }
+      // Prevent further cashier invocations on this mounted order if the
+      // native result is uncertain. A new order can only follow trusted close/fail.
+      setAwaitingIntent(intentId)
+      const outcome = await invokeWechatCashier(bridge, prepay.invocation, signal)
+      if (signal.aborted) return
+      if (outcome === 'cancelled') {
+        setAwaitingIntent(null)
+        setNotice('已关闭微信收银台。请核对订单状态；如仍待支付，可继续原支付单。')
+      } else if (outcome === 'failed') {
+        setNotice('微信收银台返回失败，请等待服务端核对结果，不要重复支付。')
+      } else {
+        setNotice('正在核对微信支付结果，请勿重复付款。')
+      }
+      // Only trusted order reads drive completion; no callback writes paid.
+      for (const delay of [0, 1000, 2000, 4000]) {
+        if (delay && !(await waitForPaymentRead(signal, delay))) break
+        if (signal.aborted) break
+        const fresh = await refreshRef.current()
+        if (signal.aborted) break
+        if (fresh?.status === 'online_completed' ||
+            (fresh?.payment?.intentId === intentId &&
+              (fresh.payment.status === 'closed' || fresh.payment.status === 'failed'))) {
+          setNotice(null)
+          setAwaitingIntent(null)
+          break
+        }
+        if (outcome === 'cancelled') break
+      }
+    } catch (cause) {
+      if (!signal.aborted) {
+        if (isLocalApiError(cause) && cause.status === 401) reportResidentSessionExpired()
+        setError(describeLocalError(cause, '微信支付未能发起或结果未定，请核对订单后再试。'))
+        await refreshRef.current().catch(() => undefined)
+      }
+    } finally {
+      if (activeWechat.current === controller) activeWechat.current = null
+      if (!signal.aborted) setBusy(null)
+    }
+  }
+
   const completeZero = async () => {
     if (busy || !auth.session) return
     setBusy('zero')
@@ -130,7 +248,7 @@ export function LocalOrderPaymentPanel({
     : { label: '支付能力读取中', disabledReason: null }
   const mockEnabled = cap?.mockAvailable === true
   const wechatUnavailable = cap !== null && !cap.mockAvailable && !cap.wechatJsapiAvailable
-  const wechatBridgeMissing = cap !== null && cap.wechatJsapiAvailable && !mockEnabled
+  const wechatEnabled = cap?.wechatJsapiAvailable === true && !mockEnabled
 
   return (
     <section
@@ -258,10 +376,6 @@ export function LocalOrderPaymentPanel({
             <p className="mt-2 rounded-xl border border-[#f2dcc0] bg-[#fff7ec] px-3 py-2.5 text-[11px] leading-5 text-[#8a6132]">
               {action.disabledReason ?? '支付服务暂未配置，当前仅能登记订单。'}
             </p>
-          ) : wechatBridgeMissing ? (
-            <p className="mt-2 rounded-xl border border-[#f2dcc0] bg-[#fff7ec] px-3 py-2.5 text-[11px] leading-5 text-[#8a6132]">
-              服务端已配置微信支付，但当前页面尚未接入微信收银台，不能发起真实扣款。
-            </p>
           ) : !orderPayable ? (
             <p className="mt-2 text-[11px] leading-5 text-slate-500">
               该订单当前状态不可发起支付；支付记录仅用于历史核对。
@@ -279,12 +393,13 @@ export function LocalOrderPaymentPanel({
                   busy !== null ||
                   !auth.session ||
                   action.disabledReason !== null ||
-                  !mockEnabled
+                  waitingForChannel ||
+                  (!mockEnabled && !wechatEnabled)
                 }
-                onClick={() => void runMockAction('succeed')}
+                onClick={() => void (wechatEnabled ? runWechatPayment() : runMockAction('succeed'))}
                 className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-[14px] font-semibold text-white disabled:opacity-60"
               >
-                {busy === 'succeed' ? (
+                {busy === 'succeed' || busy === 'wechat' ? (
                   <>
                     <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
                     正在确认支付结果…
@@ -346,6 +461,16 @@ export function LocalOrderPaymentPanel({
             </details>
           ) : null}
         </div>
+      ) : null}
+
+      {notice && display.kind !== 'completed' && display.kind !== 'closed' && display.kind !== 'failed' ? (
+        <p role="status" className="mt-3 break-words rounded-xl bg-amber-50 px-3 py-2.5 text-[12px] leading-5 text-amber-800">{notice}</p>
+      ) : null}
+      {(needsWechatRefresh || waitingForChannel) && display.kind !== 'confirming' && display.kind !== 'completed' ? (
+        <button type="button" disabled={busy !== null} onClick={() => void refresh()}
+          className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-1 rounded-xl border border-slate-200 text-[13px] text-slate-700 disabled:opacity-60">
+          <RefreshCw size={14} aria-hidden="true" /> 重新查询订单支付状态
+        </button>
       ) : null}
 
       {error ? (
