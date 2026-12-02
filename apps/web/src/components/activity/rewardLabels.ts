@@ -67,7 +67,7 @@ const REWARD_REASON_TEXT: Record<string, string> = {
   team_missing: '你还没有组建或加入三人团，暂不满足奖励条件。',
   team_incomplete: '团队还未坐满 3 人，暂不满足奖励条件。',
   checkin_incomplete: '团队有效签到不足 3 条，暂不满足奖励条件。',
-  checkin_not_verified: '签到尚未现场核验，核验通过后才计入团队进度。',
+  checkin_not_verified: '签到记录不可用。',
   stock_exhausted: '奖品库存已发放完，暂不可领取。',
   budget_exhausted: '活动奖励预算已用完，暂不可领取。',
 }
@@ -191,7 +191,7 @@ export function rewardBucketDetail(
     return `团队已加入 ${requirement.seatsFilled}/3 人，坐满 3 人后才计入奖励资格。`
   }
   if (requirement && !requirement.checkinsSatisfied) {
-    return `团队有效签到 ${requirement.checkinsValid}/3 条，现场核验通过后才计入。`
+    return `团队签到 ${requirement.checkinsValid}/3 人`
   }
   return rewardReasonText(reward.unavailableReason)
 }

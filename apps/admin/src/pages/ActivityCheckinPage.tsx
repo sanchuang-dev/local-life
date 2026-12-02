@@ -41,7 +41,6 @@ import {
   listActivityCheckins,
   revokeCheckin,
   revokeRewardGrant,
-  verifyCheckin,
 } from '../services/rewards'
 import type { AuthenticatedSession } from '../services/auth'
 import './activities.css'
@@ -122,7 +121,7 @@ export function ActivityCheckinPage() {
       <div className="page">
         <PageHeader
           title="报名与核销"
-          description="核销与奖励履约仅对管理员与运营员开放；网格员请使用移动端工作台的现场核验入口。"
+          description="核销与奖励履约仅对管理员与运营员开放。"
           status={<Tag>无权限</Tag>}
         />
         <div className="page-stack">
@@ -266,25 +265,14 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
     if (ok) setReasonAction(null)
   }
 
-  const verify = (checkin: ActivityCheckin) => {
-    if (!activityId) return
-    void runAction(
-      `verify:${checkin.id}`,
-      () => verifyCheckin(session.csrfToken, activityId, checkin.id),
-      '已核验，该签到计入奖励进度',
-    )
-  }
-
   const tabItems = [
     {
       key: 'checkins',
-      label: `签到核验${checkins ? `（${checkins.counts.pendingVerification} 待核验）` : ''}`,
+      label: '签到记录',
       children: (
         <CheckinTable
           checkins={checkins}
           loading={loading}
-          busyKey={busyKey}
-          onVerify={verify}
           onRevoke={(checkin) => setReasonAction({ kind: 'revoke-checkin', checkin })}
         />
       ),
@@ -328,7 +316,7 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
     <div className="page">
       <PageHeader
         title="报名与核销"
-        description="真实签到核验、团队奖励资格、奖品库存与预算、一次性核销凭据与追加式争议审计。奖励计划来自发布时冻结的规则版本。"
+        description="签到记录、奖励领取与礼品核销。"
       />
 
       <div className="page-stack">
@@ -460,8 +448,7 @@ function OverviewStats({ overview }: { overview: AdminActivityRewardOverview }) 
         <Card size="small">
           <Statistic title="有效签到" value={overview.counts.checkinsValid} suffix="条" />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            已核验 {overview.counts.checkinsVerified} · 待核验{' '}
-            {overview.counts.checkinsPendingVerification}
+            已撤销 {overview.counts.checkinsRevoked}
           </Typography.Text>
         </Card>
       </Col>
@@ -537,7 +524,7 @@ function PlanCard({ overview }: { overview: AdminActivityRewardOverview }) {
         </Typography.Paragraph>
       ) : null}
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        资格 = 团队满 3 席 + 该团成员 3 条<strong>已核验</strong>签到；自助签到未核验前不计入。
+        三名团员均签到即可达标。
       </Typography.Text>
     </Card>
   )
@@ -546,14 +533,10 @@ function PlanCard({ overview }: { overview: AdminActivityRewardOverview }) {
 function CheckinTable({
   checkins,
   loading,
-  busyKey,
-  onVerify,
   onRevoke,
 }: {
   checkins: AdminActivityCheckinList | null
   loading: boolean
-  busyKey: string | null
-  onVerify: (checkin: ActivityCheckin) => void
   onRevoke: (checkin: ActivityCheckin) => void
 }) {
   const columns: ColumnsType<ActivityCheckin> = [
@@ -582,14 +565,12 @@ function CheckinTable({
       render: (_, row) =>
         row.status === 'revoked' ? (
           <Tag color="red">已撤销</Tag>
-        ) : row.verifiedAt === null ? (
-          <Tag color="orange">待核验</Tag>
         ) : (
-          <Tag color="green">已核验</Tag>
+          <Tag color="green">已签到</Tag>
         ),
     },
     {
-      title: '核验 / 撤销信息',
+      title: '历史核验 / 撤销',
       key: 'audit',
       render: (_, row) =>
         row.status === 'revoked' ? (
@@ -598,11 +579,11 @@ function CheckinTable({
           </Typography.Text>
         ) : row.verifiedAt ? (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {formatDateTime(row.verifiedAt)}
+            现场核验 {formatDateTime(row.verifiedAt)}
           </Typography.Text>
         ) : (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            未核验不计入奖励进度
+            —
           </Typography.Text>
         ),
     },
@@ -615,16 +596,6 @@ function CheckinTable({
           <Typography.Text type="secondary">—</Typography.Text>
         ) : (
           <Space size={4} wrap>
-            {row.verifiedAt === null ? (
-              <Button
-                size="small"
-                type="primary"
-                loading={busyKey === `verify:${row.id}`}
-                onClick={() => onVerify(row)}
-              >
-                核验
-              </Button>
-            ) : null}
             <Button size="small" danger onClick={() => onRevoke(row)}>
               撤销
             </Button>

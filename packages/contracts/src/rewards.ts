@@ -156,9 +156,8 @@ export const rewardRecipientRoleSchema = z.enum(['leader', 'member'])
 export type RewardRecipientRole = z.infer<typeof rewardRecipientRoleSchema>
 
 /**
- * One real check-in. Only `status = valid` AND `verifiedAt != null` counts
- * towards the three-check-in requirement, so a self-reported check-in can never
- * unlock a prize on its own.
+ * An effective check-in has status `valid`. Staff verification is optional
+ * historical evidence, not a prerequisite for online participation.
  */
 export const activityCheckinSchema = z
   .strictObject({
@@ -265,6 +264,7 @@ export const adminActivityCheckinListSchema = z
     counts: z.strictObject({
       valid: count,
       verified: count,
+      /** Legacy field: valid records without historical staff verification, not a work queue. */
       pendingVerification: count,
       revoked: count,
     }),
@@ -816,6 +816,7 @@ export const adminActivityRewardOverviewSchema = z
     counts: z.strictObject({
       checkinsValid: count,
       checkinsVerified: count,
+      /** Legacy count of valid records without a staff verification stamp. */
       checkinsPendingVerification: count,
       checkinsRevoked: count,
       grantsTotal: count,

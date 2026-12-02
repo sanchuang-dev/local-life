@@ -78,7 +78,7 @@ function LoadingLine({ text }: { text: string }) {
  * Everything rendered here is server truth from `GET/POST .../checkin` and
  * `GET/POST .../rewards`:
  *
- * - a self check-in lands unverified, so the copy is 「签到成功，待现场核验」 and it
+ * - a self check-in counts immediately without a staff verification stamp; it
  *   never claims the reward requirement is satisfied;
  * - the claim button is enabled only by `claimableByMe`, which the API derives
  *   from the frozen plan's recipient rule;
@@ -124,7 +124,7 @@ export function RewardProgressCard({
     const outcome = await progress.checkIn()
     setFeedback(
       outcome.ok
-        ? { tone: 'success', text: '签到成功，待现场核验。核验通过后才计入团队奖励进度。' }
+        ? { tone: 'success', text: '签到成功，已计入团队进度。' }
         : { tone: 'error', text: outcome.message },
     )
   }
@@ -232,11 +232,11 @@ export function RewardProgressCard({
               </div>
               {state.data.checkin.countsForReward ? (
                 <span className="shrink-0 rounded-full bg-[#e8f6f0] px-2.5 py-1 text-[11px] font-bold text-teal-700">
-                  已核验
+                  已签到
                 </span>
               ) : state.data.checkin.checkin ? (
                 <span className="shrink-0 rounded-full bg-[#fff3e6] px-2.5 py-1 text-[11px] font-bold text-[#a96b2f]">
-                  待核验
+                  未计入
                 </span>
               ) : (
                 <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-500">
@@ -249,8 +249,8 @@ export function RewardProgressCard({
               <div className="mt-2.5 rounded-xl bg-[#f4f9f6] px-3 py-2.5">
                 <p className="text-[12px] font-semibold leading-5 text-[#225c4c]">
                   {state.data.checkin.countsForReward
-                    ? '签到已由工作人员现场核验，计入团队奖励进度。'
-                    : '签到成功，待现场核验。核验通过后才计入团队奖励进度。'}
+                    ? '已计入团队进度。'
+                    : '签到记录暂未计入团队进度。'}
                 </p>
                 <p className="mt-1 text-[11px] leading-[18px] text-slate-500">
                   签到时间 {formatRewardDateTime(state.data.checkin.checkin.checkedInAt)}
@@ -262,7 +262,7 @@ export function RewardProgressCard({
             ) : (
               <p className="mt-2.5 text-[12px] leading-5 text-slate-600">
                 {state.data.checkin.available
-                  ? '在签到窗口内可以立即签到；到场后由工作人员核验。'
+                  ? '在签到时间内即可签到。'
                   : rewardReasonText(state.data.checkin.unavailableReason)}
               </p>
             )}
@@ -356,7 +356,7 @@ export function RewardProgressCard({
                 </dl>
 
                 <p className="mt-2 text-[11px] leading-[18px] text-slate-500">
-                  只有「现场核验通过」的签到计入进度；自行签到未核验前不计入。
+                  三名团员签到后即可达标。
                 </p>
 
                 {state.data.reward.grant || state.data.reward.credential ? (
