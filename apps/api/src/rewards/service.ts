@@ -1778,7 +1778,7 @@ export interface ClaimTeamRewardInput {
  *
  * Everything happens inside ONE `BEGIN IMMEDIATE` transaction, in this order:
  * 1. resolve the frozen plan (no plan -> `reward_unavailable`, never a fallback);
- * 2. verify 3 seats and 3 verified check-ins of the current members;
+ * 2. require 3 seats and 3 valid check-ins of the current members;
  * 3. honour `claimRecipient` and bind the recipient on the first claim only;
  * 4. conditionally occupy stock + budget with `changes() === 1`;
  * 5. insert the grant and mint the credential.
