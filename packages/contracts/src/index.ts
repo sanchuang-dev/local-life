@@ -2152,6 +2152,8 @@ export type LocalOrderOnlineConflict = z.infer<typeof localOrderOnlineConflictSc
  */
 export const localOrderDetailSchema = localOrderSummarySchema
   .extend({
+    /** Staff-only read projection of the server's manual payment boundary. */
+    manualPaymentAllowed: z.boolean().optional(),
     /**
      * Resident-supplied contact facts for the phone-verification workflow.
      * The list intentionally carries no phone; only this scoped detail payload

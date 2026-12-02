@@ -31,15 +31,15 @@ test('workbench detail exposes phone verification without inventing contact data
   assert.match(detail, /居民未提供联系电话/)
   assert.match(detail, /order\.residentContact\.phone/)
   assert.match(detail, /tel:\$\{order\.residentContact\.phone\}/)
-  assert.match(detail, /isGridWorker && order\.status === 'pending_review'/)
+  assert.match(detail, /manualAllowed && isGridWorker && order\.status === 'pending_review'/)
   // Verification is not presented as payment or settlement.
   assert.match(detail, /不代表收款/)
   assert.doesNotMatch(detail, /只能由运营人员在后台完成/)
 })
 
 test('workbench list makes pending verification easy to reach', () => {
-  assert.match(list, /待核验/)
-  assert.match(list, /pending_review/)
+  assert.match(list, /localOrderStatusOrder/)
+  assert.match(list, /workbenchPaymentLabel\(order\)/)
   assert.doesNotMatch(list, /人工核验由运营人员完成/)
 })
 
@@ -49,4 +49,13 @@ test('H5 uses the scoped staff verification endpoint and shared request schema',
   assert.match(service, /localOrderVerifyRequestSchema/)
   assert.match(hook, /useStaffOrderVerification/)
   assert.match(hook, /verifyStaffLocalOrder/)
+})
+
+
+test('staff actions use the server permission and omit terminal action panels', () => {
+  assert.match(detail, /order\.manualPaymentAllowed === true/)
+  assert.match(detail, /actions = manualAllowed \?/)
+  assert.match(detail, /if \(!canVerify/)
+  assert.match(detail, /actions\.length > 0 \? <section/)
+  assert.doesNotMatch(detail, /在线交易完成与人工核验是两种不同事实/)
 })

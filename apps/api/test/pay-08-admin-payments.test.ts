@@ -1098,6 +1098,21 @@ test('PAY-08 back-office payment read', async (t) => {
     assert.equal(await errorCode(crossDetail), 'forbidden')
   })
 
+  await t.test('PAY-15 staff detail returns the same manual boundary without admin financial details', async () => {
+    for (const [order, allowed] of [
+      [scenario.manualOrder, true],
+      [scenario.onlineOrder, false],
+      [scenario.zeroOrder, false],
+      [scenario.lateOrder, false],
+    ] as const) {
+      const response = await api(w.app, 'GET', `/staff/local-orders/${order.id}`, { session: w.grid })
+      assert.equal(response.status, 200)
+      const body = await response.json()
+      assert.equal(localOrderDetailSchema.parse(body).manualPaymentAllowed, allowed)
+      assert.equal(Object.hasOwn(body as object, 'paymentSection'), false)
+    }
+  })
+
   await t.test('grid workers are refused by the back-office payment read', async () => {
     const list = await api(w.app, 'GET', LOCAL_ORDER_ROUTES.adminOrders, { session: w.grid })
     assert.equal(list.status, 403)
