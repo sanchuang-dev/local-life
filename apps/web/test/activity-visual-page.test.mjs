@@ -104,3 +104,13 @@ test('activity list reuses the same ActivityArtwork projection and fallback', ()
   assert.match(artwork, /aria-hidden=\{showPhoto \? undefined : 'true'\}/)
   assert.match(artwork, /community-activity-artwork\.webp/)
 })
+
+
+test('both invitation entries label WeChat card sharing and preserve native menu guidance', () => {
+  for (const source of [page, homeSheet]) {
+    assert.ok(source.includes("wechatShare.isWechat ? '卡片分享' : '转发给好友'"))
+    assert.ok(source.includes("=== 'wechat-hint' && wechatShare.status === 'ready'"))
+    assert.ok(source.includes('选择「发送给朋友」或「分享到朋友圈」'))
+    assert.ok(source.includes('微信卡片初始化失败，请长按海报或复制链接。'))
+  }
+})
