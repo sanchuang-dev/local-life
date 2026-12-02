@@ -10,6 +10,7 @@ import {
 import { Link, useSearchParams } from 'react-router'
 import type { PublicActivityDetail } from '@sanchuang-dev/local-life-contracts'
 import { CampaignSheet } from '../components/CampaignSheet'
+import { InviteCommunityBinding, type InviteCommunityGate } from '../components/activity/InviteCommunityBinding'
 import { ParticipationTeamCard } from '../components/activity/ParticipationTeamCard'
 import { PurchaseRewardCard } from '../components/activity/PurchaseRewardCard'
 import { RewardProgressCard } from '../components/activity/RewardProgressCard'
@@ -281,6 +282,7 @@ export function SilverNeighborhoodCampaignPage() {
     ? '银发社区欢乐季，三人成团·天天有礼。'
     : `${activity?.title ?? '活动'}主视觉`
   const auth = useResidentAuth()
+  const [bindingRefresh, setBindingRefresh] = useState(0)
   // One-off `?auth=success` / `?auth_error=code` markers, read once before the
   // page-level cleanup strips them from the address bar (#92).
   const [loginResult] = useState<ActivityLoginResult>(() => readActivityLoginResult())
@@ -407,6 +409,28 @@ export function SilverNeighborhoodCampaignPage() {
     }
   }
 
+  const renderTeamCard = (communityGate: InviteCommunityGate | null) => (
+    <ParticipationTeamCard
+      activity={activity}
+      loginActivityId={requestedActivityId && activity ? activity.id : null}
+      activityError={
+        activityState.status === 'empty'
+          ? '当前没有已发布的活动，暂不能读取参与状态。'
+          : activityState.status === 'error'
+            ? activityState.message
+            : null
+      }
+      onRetryActivity={retryActivity}
+      auth={auth}
+      participation={participation}
+      inviteCode={inviteParam.code}
+      inviteInvalid={inviteParam.invalid}
+      loginResult={loginResult}
+      onShare={openShareSheet}
+      communityGate={communityGate}
+    />
+  )
+
   return (
     <div className="activity-page pb-7" style={themeStyle} data-activity-theme={themeName}>
       {/* Remove callback markers regardless of the current session branch. */}
@@ -468,24 +492,24 @@ export function SilverNeighborhoodCampaignPage() {
         </div>
       </section>
 
-      <ParticipationTeamCard
-        activity={activity}
-        loginActivityId={requestedActivityId && activity ? activity.id : null}
-        activityError={
-          activityState.status === 'empty'
-            ? '当前没有已发布的活动，暂不能读取参与状态。'
-            : activityState.status === 'error'
-              ? activityState.message
-              : null
-        }
-        onRetryActivity={retryActivity}
-        auth={auth}
-        participation={participation}
-        inviteCode={inviteParam.code}
-        inviteInvalid={inviteParam.invalid}
-        loginResult={loginResult}
-        onShare={openShareSheet}
-      />
+      {shareableActivity && activity && activity.id === requestedActivityId && inviteParam.code && auth.session ? (
+        <InviteCommunityBinding
+          key={`${auth.session.user.id}:${activity.id}:${inviteParam.code}`}
+          activityCommunityId={activity.community.id}
+          sessionKey={auth.session.user.id}
+          csrfToken={auth.session.csrfToken}
+          onBound={() => {
+            participation.refresh()
+            rewardProgress.refresh()
+            purchaseProgress.reload()
+            couponWallet.reload()
+            setBindingRefresh((value) => value + 1)
+          }}
+        >
+          {renderTeamCard}
+        </InviteCommunityBinding>
+      ) : renderTeamCard(null)}
+
 
       {activity?.purchaseReward ? (
         <PurchaseRewardCard
@@ -500,7 +524,7 @@ export function SilverNeighborhoodCampaignPage() {
 
       {activity ? (
         <DailyDrawCard
-          key={activity.id}
+          key={`${activity.id}:${bindingRefresh}`}
           activityId={activity.id}
           userId={auth.session?.user.id ?? null}
           csrfToken={auth.session?.csrfToken ?? null}
