@@ -32,10 +32,9 @@ import '../components/activity/activityTheme.css'
 import {
   credentialExpiryText,
   formatRewardDateTime,
-  grantStatusLabels,
   rewardBucketClasses,
   rewardBucketDetail,
-  rewardBucketLabels,
+  rewardStateLabel,
   rewardBucketOf,
 } from '../components/activity/rewardLabels'
 import { buildActivityShareUrl, parseInviteParam } from '../components/activity/share'
@@ -563,7 +562,7 @@ export function SilverNeighborhoodCampaignPage() {
           <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
             <p className="text-[14px] font-bold text-slate-800">三人有效签到</p>
             <p className="mt-1 text-[12px] leading-5 text-slate-500">
-              只有现场核验通过的签到计入进度。
+              三名团员签到即可达标。
             </p>
             <RewardProgressCard
               auth={auth}
@@ -703,7 +702,7 @@ export function SilverNeighborhoodCampaignPage() {
         <div className="rounded-2xl bg-[var(--activity-surface-muted)] p-4">
           <p className="text-[15px] font-bold text-slate-800">解锁条件</p>
           <p className="mt-1">
-            三人团坐满 3 人，且三位团员各有一次经现场核验的有效签到后，团队解锁一份奖励。
+            三名团员各签到一次，即可解锁团队奖励。
           </p>
         </div>
         <dl className="mt-3 divide-y divide-slate-100 rounded-2xl border border-slate-100 bg-white px-4">
@@ -766,11 +765,11 @@ export function SilverNeighborhoodCampaignPage() {
           )}
           <div className="flex justify-between gap-4 py-3">
             <dt>领取方式</dt>
-            <dd className="text-right font-semibold text-slate-800">达标后领取凭据码，现场核销一次</dd>
+            <dd className="text-right font-semibold text-slate-800">达标后领码，现场领取礼品</dd>
           </div>
         </dl>
         <p className="mt-3 text-[12px] leading-5 text-slate-400">
-          凭据码仅在领取时显示一次，请妥善保存。
+          领取核销码后请截图保存。
         </p>
       </CampaignSheet>
 
@@ -800,7 +799,7 @@ export function SilverNeighborhoodCampaignPage() {
                     rewardBucketClasses[rewardBucketOf(rewardReady.reward)]
                   }`}
                 >
-                  {rewardBucketLabels[rewardBucketOf(rewardReady.reward)]}
+                  {rewardStateLabel(rewardReady.reward)}
                 </span>
               </div>
               <p className="mt-1 text-[12px] leading-5 text-slate-500">
@@ -818,7 +817,7 @@ export function SilverNeighborhoodCampaignPage() {
               ) : null}
               {rewardReady.reward.grant ? (
                 <p className="mt-1 text-[11px] leading-[18px] text-slate-400">
-                  {grantStatusLabels[rewardReady.reward.grant.status]} · 发放于{' '}
+                  领码时间{' '}
                   {formatRewardDateTime(rewardReady.reward.grant.grantedAt)}
                 </p>
               ) : null}
@@ -831,9 +830,6 @@ export function SilverNeighborhoodCampaignPage() {
                   {rewardReady.reward.requirement.checkinsValid}/3 签到
                 </span>
               </div>
-              <p className="mt-1 text-[12px] leading-5 text-slate-500">
-                有效签到指经工作人员现场核验的签到；自行签到未核验前不计入。
-              </p>
             </div>
           </div>
         ) : (

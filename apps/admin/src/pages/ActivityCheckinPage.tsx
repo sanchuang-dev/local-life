@@ -56,12 +56,12 @@ import './activities.css'
  */
 
 const STATUS_META: Record<RewardGrantStatus, { label: string; color: string }> = {
-  granted: { label: '已发放待核销', color: 'blue' },
-  redeemed: { label: '已核销', color: 'green' },
+  granted: { label: '待发放', color: 'blue' },
+  redeemed: { label: '已发放', color: 'green' },
   revoked: { label: '已撤销', color: 'red' },
   expired: { label: '已过期', color: 'default' },
   disputed: { label: '争议中', color: 'orange' },
-  reversed: { label: '已反转', color: 'purple' },
+  reversed: { label: '已冲正', color: 'purple' },
 }
 
 const DATE_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
@@ -216,7 +216,6 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
     return () => controller.abort()
   }, [activityId, reloadToken])
 
-  const selectedActivity = activities.find((item) => item.id === activityId) ?? null
   const planConfigured = overview?.planConfigured === true
 
   const runAction = async (key: string, action: () => Promise<unknown>, success: string) => {
@@ -279,7 +278,7 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
     },
     {
       key: 'grants',
-      label: `奖励列表${overview ? `（${overview.counts.grantsTotal}）` : ''}`,
+      label: `礼品领取${overview ? `（${overview.counts.grantsTotal}）` : ''}`,
       children: (
         <GrantTable
           overview={overview}
@@ -340,7 +339,7 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
             <Select
               showSearch
               optionFilterProp="label"
-              style={{ minWidth: 320, maxWidth: '100%' }}
+              style={{ width: 320, maxWidth: '100%' }}
               loading={activitiesLoading}
               placeholder={activitiesLoading ? '正在读取活动…' : '选择活动'}
               value={activityId ?? undefined}
@@ -392,7 +391,7 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
         ) : null}
 
         {!activityId && !loading && !activitiesLoading && activities.length === 0 ? (
-          <Empty description="当前授权社区内没有可核销的活动。活动发布后才会冻结奖励规则。" />
+          <Empty description="当前没有可查看的活动。" />
         ) : null}
 
         {loading && !overview ? (
@@ -408,7 +407,7 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
                 type="warning"
                 showIcon
                 title="该活动未配置奖励计划"
-                description="冻结快照里没有 rewardPlan，因此签到、达标、领奖与核销的正式入口都不可用（不会回退读取活动表里的可变字段）。请管理员在活动草稿阶段补齐奖励计划后重新发布。"
+                description="本活动未开放签到奖励。"
               />
             ) : (
               <>
@@ -423,11 +422,6 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
           </>
         ) : null}
 
-        {selectedActivity ? (
-          <Typography.Text type="secondary">
-            当前活动：{selectedActivity.title}（{selectedActivity.community.name}）
-          </Typography.Text>
-        ) : null}
       </div>
 
       <ReasonModal
@@ -454,9 +448,9 @@ function OverviewStats({ overview }: { overview: AdminActivityRewardOverview }) 
       </Col>
       <Col xs={12} md={6}>
         <Card size="small">
-          <Statistic title="已发放奖励" value={overview.counts.grantsTotal} suffix="份" />
+          <Statistic title="待发放奖励" value={overview.counts.grantsGranted} suffix="团" />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            已核销 {overview.counts.grantsRedeemed} · 争议 {overview.counts.grantsDisputed}
+            已发放 {overview.counts.grantsRedeemed} 团 · 争议 {overview.counts.grantsDisputed}
           </Typography.Text>
         </Card>
       </Col>
@@ -635,7 +629,7 @@ function GrantTable({
 }) {
   if (!planConfigured) {
     return (
-      <Empty description="未配置奖励计划，没有正式奖励记录。居民端只会看到「奖励未配置」。" />
+      <Empty description="暂无奖励记录。" />
     )
   }
 
@@ -665,7 +659,7 @@ function GrantTable({
             </Typography.Text>
           </Space>
         ) : (
-          <Tag>团员共享</Tag>
+          <Typography.Text>{row.grant.recipientDisplayName ?? '未记录'}</Typography.Text>
         ),
     },
     {
@@ -681,7 +675,7 @@ function GrantTable({
       ),
     },
     {
-      title: '授予时间',
+      title: '领码时间',
       key: 'grantedAt',
       render: (_, row) => formatDateTime(row.grant.grantedAt),
     },
@@ -735,7 +729,7 @@ function GrantTable({
       dataSource={overview?.grants ?? []}
       pagination={false}
       scroll={{ x: 'max-content' }}
-      locale={{ emptyText: <Empty description="还没有奖励授予记录" /> }}
+      locale={{ emptyText: <Empty description="暂无奖励领取记录" /> }}
     />
   )
 }
@@ -810,7 +804,7 @@ function RedemptionTable({
   return (
     <Space orientation="vertical" size={8} style={{ width: '100%' }}>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        凭据只保存 sha256 哈希，明文仅在居民领取的那一次响应里出现；这里只显示尾号用于核对纸券。
+        核销记录仅显示核销码尾号。
       </Typography.Text>
       <Table<AdminActivityRewardGrantRow>
         size="small"
@@ -939,7 +933,7 @@ function ExceptionPanel({
         type="info"
         showIcon
         title="争议与撤销都是追加式记录"
-        description="每条处理都会新增一条审计记录；已核销数量不会因为反转而回退，账面以追加的争议/事件行说明差异。"
+        description="异常处理会保留历史记录，已发放礼品不会自动退回库存。"
       />
 
       <div>

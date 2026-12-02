@@ -955,7 +955,7 @@ function RewardPlanFields() {
 
       </div>
       <Typography.Paragraph type="secondary" className="activity-editor-tip">
-        团队满 3 人且每人完成 3 次已核验签到才达标。发布后奖励规则按版本冻结。
+        三名团员各签到一次即可达标。活动发布后奖励规则不可修改。
       </Typography.Paragraph>
     </>
   )
