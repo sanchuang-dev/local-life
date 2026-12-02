@@ -831,6 +831,7 @@ test('PAY-08 back-office payment read', async (t) => {
 
   await t.test('detail layers the frozen amounts, manual facts and online facts', async () => {
     const { onlineOrder } = scenario
+    assert.equal(onlineOrder.paymentSection.manualPaymentAllowed, false)
     assert.equal(onlineOrder.status, 'online_completed')
     assert.equal(onlineOrder.paymentSection.amounts.grossAmountCents, 3980)
     assert.equal(onlineOrder.paymentSection.amounts.couponDiscountCents, 0)
@@ -883,6 +884,7 @@ test('PAY-08 back-office payment read', async (t) => {
 
   await t.test('a legacy manual order shows verification and its receipt, not a fake online state', async () => {
     const order = scenario.manualOrder
+    assert.equal(order.paymentSection.manualPaymentAllowed, true)
     assert.equal(order.paymentSection.manual.verified, true)
     assert.equal(order.paymentSection.manual.verifiedBy?.displayName, '支付管理员')
     assert.equal(order.paymentSection.manual.receipts.length, 1)
@@ -898,6 +900,9 @@ test('PAY-08 back-office payment read', async (t) => {
   })
 
   await t.test('the existing exception vocabularies are surfaced read-only', async () => {
+    assert.equal(scenario.doubleOrder.paymentSection.manualPaymentAllowed, false)
+    assert.equal(scenario.lateOrder.paymentSection.manualPaymentAllowed, false)
+    assert.equal(scenario.exhaustedOrder.paymentSection.manualPaymentAllowed, false)
     const doubleKinds = scenario.doubleOrder.paymentSection.online.conflicts.map(
       (conflict) => conflict.kind,
     )
@@ -936,6 +941,7 @@ test('PAY-08 back-office payment read', async (t) => {
 
   await t.test('zero-amount intent and completion never read as a channel payment', async () => {
     const order = scenario.zeroOrder
+    assert.equal(order.paymentSection.manualPaymentAllowed, false)
     assert.equal(order.status, 'online_completed')
     assert.equal(order.paymentSection.amounts.grossAmountCents, 3980)
     assert.equal(order.paymentSection.amounts.couponDiscountCents, 3980)

@@ -2672,6 +2672,8 @@ export const adminBankSettlementStateSchema = z.strictObject({
 export type AdminBankSettlementState = z.infer<typeof adminBankSettlementStateSchema>
 
 export const adminOrderPaymentSectionSchema = z.strictObject({
+  /** Server-side manual/online boundary; absent on older API deployments. */
+  manualPaymentAllowed: z.boolean().optional(),
   /** 商品金额 / 券抵扣 / 净应付, from the frozen order snapshot. */
   amounts: adminPaymentAmountsSchema,
   manual: adminManualPaymentStateSchema,
