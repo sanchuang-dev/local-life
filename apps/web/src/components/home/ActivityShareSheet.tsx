@@ -115,7 +115,7 @@ export function ActivityShareSheet({
                 className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-2 text-[13px] font-semibold text-white transition-colors hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
               >
                 <Share2 size={17} aria-hidden="true" />
-                {wechatShare.isWechat ? '分享链接' : '转发给好友'}
+                {wechatShare.isWechat ? '卡片分享' : '转发给好友'}
               </button>
               <button
                 type="button"
@@ -128,18 +128,18 @@ export function ActivityShareSheet({
             </div>
             <p className="mt-2 text-center text-[11px] leading-4 text-slate-400">
               {wechatShare.isWechat
-                ? '也可通过微信右上角「···」菜单分享邀请链接。'
+                ? '也可通过「卡片分享」发送活动邀请。'
                 : '可长按海报保存，也可分享活动链接。'}
             </p>
             <div className="text-center text-[12px] font-medium" aria-live="polite">
               {wechatShare.isWechat && wechatShare.status === 'loading' ? (
-                <p className="mt-1 text-slate-500">正在准备微信分享；也可以先复制链接或扫码。</p>
+                <p className="mt-1 text-slate-500">正在准备微信分享卡片；也可先长按海报或复制链接。</p>
               ) : null}
               {wechatShare.isWechat && wechatShare.status === 'error' ? (
-                <p className="mt-1 text-orange-700">微信分享初始化失败，请使用复制链接或二维码。</p>
+                <p className="mt-1 text-orange-700">微信卡片初始化失败，请长按海报或复制链接。</p>
               ) : null}
-              {status === 'wechat-hint' ? (
-                <p className="mt-1 text-teal-700">点击微信右上角「···」菜单，再选择好友或朋友圈。</p>
+              {status === 'wechat-hint' && wechatShare.status === 'ready' ? (
+                <p className="mt-1 text-teal-700">点击微信右上角「···」，选择「发送给朋友」或「分享到朋友圈」。</p>
               ) : null}
               {status === 'shared' ? (
                 <p className="mt-1 text-teal-700">已调起系统分享，好友需登录并主动确认才会加入。</p>
