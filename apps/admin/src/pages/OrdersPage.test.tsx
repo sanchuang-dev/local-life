@@ -104,6 +104,7 @@ function emptyPaymentSection(
   overrides: Partial<AdminOrderPaymentSection> = {},
 ): AdminOrderPaymentSection {
   return {
+    manualPaymentAllowed: true,
     amounts: {
       grossAmountCents: 3980,
       couponDiscountCents: 0,
@@ -137,6 +138,7 @@ function emptyPaymentSection(
 function mockOnlinePaymentSection(): AdminOrderPaymentSection {
   const merchantOrderNo = 'PAY-20261116ABCDEF0123456789ABCD'
   return emptyPaymentSection({
+    manualPaymentAllowed: false,
     online: {
       intents: [
         {
@@ -302,6 +304,7 @@ function exceptionPaymentSection(): AdminOrderPaymentSection {
 function zeroAmountPaymentSection(): AdminOrderPaymentSection {
   const intentId = '123e4567-e89b-42d3-a456-4266141740e1'
   return emptyPaymentSection({
+    manualPaymentAllowed: false,
     amounts: {
       grossAmountCents: 3980,
       couponDiscountCents: 3980,
@@ -585,7 +588,7 @@ describe('OrdersPage permission boundary', () => {
     renderPage(GRID_SESSION)
 
     expect(await screen.findByText('网格员没有后台订单核验权限')).toBeTruthy()
-    expect(screen.getByText(/服务端同样返回 403/)).toBeTruthy()
+    expect(screen.getByText('请在移动端工作台处理订单。')).toBeTruthy()
     expect(calls).toEqual([])
   })
 
@@ -671,7 +674,7 @@ describe('OrdersPage handling', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '详情' }))
     expect(await screen.findByText('订单时间线')).toBeTruthy()
-    expect(screen.getByText(/本订单只登记办理意向/)).toBeTruthy()
+    expect(screen.queryByText(/本订单只登记办理意向/)).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: '开始处理' }))
     fireEvent.click(await screen.findByRole('button', { name: '确认提交' }))
@@ -781,7 +784,7 @@ describe('OrdersPage handling', () => {
 
     expect(await screen.findByText('人工核验结果')).toBeTruthy()
     expect(screen.getAllByText('人工核验通过').length).toBeGreaterThan(0)
-    expect(screen.getByText(/不代表收款、成交或业务办理已完成/)).toBeTruthy()
+    expect(screen.getByText('核验不代表收款。')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/支付成功|已开通|已成交/)
   })
 
@@ -866,7 +869,7 @@ describe('OrdersPage receipt evidence', () => {
 
     expect(await screen.findByText('收款凭据与业绩归属')).toBeTruthy()
     expect(
-      await screen.findByRole('button', { name: '记录凭据（不代表结算）' }),
+      await screen.findByRole('button', { name: '登记收款' }),
     ).toBeTruthy()
     // The order is already selected: the old 搜索订单 → 再次选择订单 flow is gone.
     expect(screen.queryByPlaceholderText(/按商品名称/)).toBeNull()
@@ -932,7 +935,7 @@ describe('OrdersPage receipt evidence', () => {
     fireEvent.change(await screen.findByLabelText('凭据编号'), {
       target: { value: 'BANK-4821' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '记录凭据（不代表结算）' }))
+    fireEvent.click(screen.getByRole('button', { name: '登记收款' }))
 
     await waitFor(() => expect(recordCall).toBeTruthy())
     const sent = recordCall!
@@ -948,7 +951,7 @@ describe('OrdersPage receipt evidence', () => {
       staffId: STAFF_ID,
     })
     expect(
-      await screen.findByText('凭据已登记，仍需核对金额和业绩归属；不代表完成对账或付款。'),
+      await screen.findByText('收款凭据已登记。'),
     ).toBeTruthy()
     await waitFor(() => expect(screen.getByText('BANK-4821')).toBeTruthy())
   })
@@ -1031,7 +1034,7 @@ describe('OrdersPage receipt evidence', () => {
       staffId: GRID_ID,
       note: '居民出示网格员推广登记记录',
     })
-    expect(await screen.findByText('业绩归属已追加确认记录，不改变原始流水。')).toBeTruthy()
+    expect(await screen.findByText('业绩归属已确认。')).toBeTruthy()
   })
 })
 
@@ -1060,10 +1063,11 @@ describe('OrdersPage payment section (PAY-08)', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '详情' }))
 
-    expect(await screen.findByText('支付与结算（只读）')).toBeTruthy()
+    expect(await screen.findByRole('region', { name: '支付信息（只读）' })).toBeTruthy()
     expect(screen.getAllByText('模拟支付/测试').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('渠道支付已确认').length).toBeGreaterThan(0)
-    expect(screen.getByText('银行结算：未核实')).toBeTruthy()
+    expect(screen.getByText(/在线交易完成（渠道支付已确认）/)).toBeTruthy()
+    expect(screen.queryByText('银行结算：未核实')).toBeNull()
+    expect(screen.queryByRole('button', { name: '登记收款' })).toBeNull()
     expect(screen.getByText(/真实线上实收合计 ¥0\.00/)).toBeTruthy()
     expect(screen.getByText(/模拟支付实收合计 ¥39\.80/)).toBeTruthy()
     expect(screen.getAllByText(/交易号 \*{4}d6c8/).length).toBeGreaterThan(0)
@@ -1094,10 +1098,9 @@ describe('OrdersPage payment section (PAY-08)', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '详情' }))
 
-    expect(await screen.findByText('人工核验 / 线下收款')).toBeTruthy()
-    expect(screen.getByText('人工收款凭据（线下）')).toBeTruthy()
+    expect(await screen.findByText('收款凭据与业绩归属')).toBeTruthy()
     expect(screen.getByText(/BANK-4821/)).toBeTruthy()
-    expect(screen.getByText(/本单没有支付单/)).toBeTruthy()
+    expect(screen.getByText('线下实收 ¥39.80')).toBeTruthy()
     expect(screen.getByText('未发起在线支付。')).toBeTruthy()
     expect(screen.queryByText('模拟支付/测试')).toBeNull()
     expect(document.body.textContent).not.toMatch(/已到账|已结算/)
@@ -1132,7 +1135,7 @@ describe('OrdersPage payment section (PAY-08)', () => {
     ).toBeTruthy()
     expect(screen.getByText('订单完成消费重试耗尽，待人工恢复')).toBeTruthy()
     expect(screen.getByText('支付单关闭后收到渠道确认')).toBeTruthy()
-    expect(screen.getByText(/不提供自动恢复/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '登记收款' })).toBeNull()
     expect(screen.queryByRole('button', { name: /自动|修复|重新对账/ })).toBeNull()
   })
 
@@ -1229,3 +1232,18 @@ describe('OrdersPage payment section (PAY-08)', () => {
   })
 })
 
+
+
+describe('PAY-14 manual payment boundary', () => {
+  it('blocks human verification when the server refuses manual payment', async () => {
+    const paymentSection = mockOnlinePaymentSection()
+    stubOrderApi([communitiesRoute(), ordersRoute([summary({ status: 'pending_review' })]),
+      [`/api/admin/local-orders/${ORDER_ID}`, () => json(detail({ status: 'pending_review', paymentSection }))]])
+    renderPage(ADMIN_SESSION)
+    fireEvent.click(await screen.findByRole('button', { name: '详情' }))
+    const verify = await screen.findByRole('button', { name: '确认人工核验通过' })
+    expect((verify as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole('region', { name: '收款凭据与业绩归属' })).toBeNull()
+    expect(screen.getByRole('button', { name: '驳回' })).toBeTruthy()
+  })
+})

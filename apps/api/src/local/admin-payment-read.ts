@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import {
+  API_ERROR_CODES,
   adminLocalOrderDetailSchema,
   adminOrderPaymentSectionSchema,
   type AdminLocalOrderDetail,
@@ -19,7 +20,8 @@ import {
   paymentReviewExceptions,
 } from '../db/schema.js'
 import { getStaffOrder } from './orders.js'
-import { iso, type LocalActor } from './shared.js'
+import { iso, LocalError, type LocalActor } from './shared.js'
+import { assertManualPaymentBoundary } from '../payments/service.js'
 
 /**
  * PAY-08 (#283) back-office payment read model.
@@ -201,7 +203,20 @@ export function readAdminOrderPaymentSection(
     .filter((row) => row.entry.simulated)
     .reduce((sum, row) => sum + row.entry.amountCents, 0)
 
+  // Read projection of the same invariant enforced inside the write transaction.
+  // The write endpoints still recheck it atomically; this is only a UI permission.
+  const manualPaymentAllowed = db.transaction((tx) => {
+    try {
+      assertManualPaymentBoundary(tx, orderId)
+      return true
+    } catch (cause) {
+      if (cause instanceof LocalError && cause.code === API_ERROR_CODES.paymentOnlineCompletionConflict) return false
+      throw cause
+    }
+  })
+
   return adminOrderPaymentSectionSchema.parse({
+    manualPaymentAllowed,
     amounts: {
       grossAmountCents: detail.snapshot.totalCents,
       couponDiscountCents: detail.snapshot.couponDiscountCents,
