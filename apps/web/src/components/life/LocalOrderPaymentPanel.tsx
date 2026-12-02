@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import {
   CheckCircle2,
   LoaderCircle,
-  LockKeyhole,
   RefreshCw,
   Ticket,
 } from 'lucide-react'
@@ -58,12 +57,17 @@ function OrderPaymentPanel({
     activeWechat.current?.abort()
     refreshController.current?.abort()
   }, [])
-  const display = localOrderPaymentDisplay(order)
+  const serverDisplay = localOrderPaymentDisplay(order)
   const inWechat = isWechatBrowser()
   const orderPayable = ['registered', 'processing', 'pending_review'].includes(order.status)
 
   const waitingForChannel = awaitingIntent !== null && (order.payment?.intentId !== awaitingIntent ||
     (order.payment.status !== 'closed' && order.payment.status !== 'failed')) && order.status !== 'online_completed'
+  // A pending intent can already have been submitted to the cashier. A local
+  // wait is not a paid fact, but must not be rendered as an invitation to pay.
+  const display = waitingForChannel && serverDisplay.kind === 'pending'
+    ? { ...serverDisplay, kind: 'confirming' as const, label: '支付确认中', description: '请勿重复付款，可刷新支付状态。' }
+    : serverDisplay
   const needsWechatRefresh = order.payment?.channel === 'wechat_jsapi' &&
     (order.payment.status === 'pending' || order.payment.status === 'confirming' || order.payment.status === 'paid')
   useEffect(() => {
@@ -211,12 +215,13 @@ function OrderPaymentPanel({
       const outcome = await invokeWechatCashier(bridge, prepay.invocation, signal)
       if (signal.aborted) return
       if (outcome === 'cancelled') {
-        setAwaitingIntent(null)
-        setNotice('已关闭微信收银台。请核对订单状态；如仍待支付，可继续原支付单。')
+        // A cancel callback is not proof of non-payment. Unlock only after an
+        // owned order read still shows the same pending intent.
+        setNotice('已关闭收银台，正在核对支付状态。')
       } else if (outcome === 'failed') {
-        setNotice('微信收银台返回失败，请等待服务端核对结果，不要重复支付。')
+        setNotice('支付结果待确认，请勿重复付款。')
       } else {
-        setNotice('正在核对微信支付结果，请勿重复付款。')
+        setNotice('正在确认支付结果，请勿重复付款。')
       }
       // Only trusted order reads drive completion; no callback writes paid.
       for (const delay of [0, 1000, 2000, 4000]) {
@@ -231,7 +236,11 @@ function OrderPaymentPanel({
           setAwaitingIntent(null)
           break
         }
-        if (outcome === 'cancelled') break
+        if (outcome === 'cancelled' && fresh?.payment?.intentId === intentId && fresh.payment.status === 'pending') {
+          setAwaitingIntent(null)
+          setNotice('已取消支付，可继续付款。')
+          break
+        }
       }
     } catch (cause) {
       if (!signal.aborted) {
@@ -276,11 +285,8 @@ function OrderPaymentPanel({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 id="local-payment-heading" className="text-[15px] font-semibold text-slate-800">
-            支付 / 交易状态
+            订单支付
           </h2>
-          <p className="mt-1 text-[11px] leading-5 text-slate-400">
-            支付结果以服务端确认和订单状态为准，不以页面回调或本地状态宣布成功。
-          </p>
         </div>
         <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
           {display.label}
@@ -295,9 +301,6 @@ function OrderPaymentPanel({
           </p>
           <p className="mt-1 break-words text-[11px] leading-5 text-[#52786c]">
             {display.description}
-          </p>
-          <p className="mt-1 text-[10px] leading-4 text-[#52786c]">
-            交易完成不等于企业银行已结算到账。
           </p>
         </div>
       ) : null}
@@ -315,9 +318,6 @@ function OrderPaymentPanel({
                 ? `-${formatLocalPriceCents(order.snapshot.couponDiscountCents)}`
                 : '未使用'}{' '}
               · 实际支付 {formatLocalPriceCents(0)}
-            </p>
-            <p className="mt-1 text-[10px] leading-4 text-slate-400">
-              不调用微信或 Mock 渠道，不产生渠道交易号或现金实收。
             </p>
           </div>
           <button
@@ -340,8 +340,7 @@ function OrderPaymentPanel({
 
       {display.kind === 'confirming' ? (
         <div className="mt-3 rounded-xl bg-[#fff7ec] px-3.5 py-3">
-          <p className="text-[12px] font-semibold text-[#8a6132]">支付结果确认中</p>
-          <p className="mt-1 break-words text-[11px] leading-5 text-[#8a6132]/90">
+          <p className="break-words text-[12px] leading-5 text-[#8a6132]">
             {display.description}
           </p>
           <button
@@ -351,7 +350,7 @@ function OrderPaymentPanel({
             className="mt-2 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#d9b98e] bg-white px-3 text-[11px] font-semibold text-[#8a6132] disabled:opacity-60"
           >
             <RefreshCw size={12} aria-hidden="true" />
-            重新查询支付状态
+            刷新支付状态
           </button>
         </div>
       ) : null}
@@ -362,20 +361,15 @@ function OrderPaymentPanel({
             <p className="text-[12px] font-semibold text-slate-700">
               实际应付 {formatLocalPriceCents(order.snapshot.netPayableCents)}
             </p>
-            <p className="mt-1 break-words text-[11px] leading-5 text-slate-500">
-              {display.description}
-            </p>
-            {display.payment?.failureMessage ? (
-              <p className="mt-1 break-words text-[10px] leading-4 text-[#a96b2f]">
-                服务端失败信息：{display.payment.failureMessage}
-              </p>
+            {display.kind !== 'pending' ? (
+              <p className="mt-1 break-words text-[12px] leading-5 text-slate-500">{display.description}</p>
             ) : null}
           </div>
 
           {capabilities.state.status === 'loading' ? (
             <p role="status" className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-500">
               <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
-              正在确认支付能力…
+              正在加载支付方式…
             </p>
           ) : capabilities.state.status === 'error' ? (
             <div className="mt-2 rounded-xl bg-[#fff7ec] px-3 py-2.5" role="alert">
@@ -386,7 +380,7 @@ function OrderPaymentPanel({
                 className="mt-1 inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#d9b98e] px-3 text-[11px] font-semibold text-[#8a6132]"
               >
                 <RefreshCw size={12} aria-hidden="true" />
-                重新读取支付能力
+                重试
               </button>
             </div>
           ) : wechatUnavailable ? (
@@ -395,15 +389,10 @@ function OrderPaymentPanel({
             </p>
           ) : !orderPayable ? (
             <p className="mt-2 text-[11px] leading-5 text-slate-500">
-              该订单当前状态不可发起支付；支付记录仅用于历史核对。
+              此订单暂不可支付。
             </p>
           ) : (
             <>
-              {display.kind === 'failed' || display.kind === 'closed' ? (
-                <p className="mt-2 text-[10px] leading-4 text-slate-400">
-                  重新支付会创建新的支付单；旧支付记录保留，不会修改历史事实。
-                </p>
-              ) : null}
               <button
                 type="button"
                 disabled={
@@ -419,7 +408,7 @@ function OrderPaymentPanel({
                 {busy === 'succeed' || busy === 'wechat' ? (
                   <>
                     <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
-                    正在确认支付结果…
+                    {busy === 'wechat' ? '正在处理…' : '正在确认支付结果…'}
                   </>
                 ) : (
                   action.label
@@ -480,13 +469,13 @@ function OrderPaymentPanel({
         </div>
       ) : null}
 
-      {notice && display.kind !== 'completed' && display.kind !== 'closed' && display.kind !== 'failed' ? (
+      {notice && display.kind === 'pending' ? (
         <p role="status" className="mt-3 break-words rounded-xl bg-amber-50 px-3 py-2.5 text-[12px] leading-5 text-amber-800">{notice}</p>
       ) : null}
       {(needsWechatRefresh || waitingForChannel) && display.kind !== 'confirming' && display.kind !== 'completed' ? (
         <button type="button" disabled={busy !== null} onClick={() => void refresh()}
           className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-1 rounded-xl border border-slate-200 text-[13px] text-slate-700 disabled:opacity-60">
-          <RefreshCw size={14} aria-hidden="true" /> 重新查询订单支付状态
+          <RefreshCw size={14} aria-hidden="true" /> 刷新支付状态
         </button>
       ) : null}
 
@@ -496,10 +485,6 @@ function OrderPaymentPanel({
         </p>
       ) : null}
 
-      <p className="mt-3 flex items-start gap-1.5 text-[10px] leading-4 text-slate-400">
-        <LockKeyhole size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
-        你只能操作自己的订单；支付金额、商户和渠道交易号均由服务端派生。
-      </p>
     </section>
   )
 }

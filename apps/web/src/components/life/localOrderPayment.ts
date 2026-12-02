@@ -5,7 +5,6 @@ import type {
   PaymentCapabilities,
 } from '@sanchuang-dev/local-life-contracts'
 import {
-  localOrderOnlineCompletionDescription,
   localOrderStatusDescriptions,
   localOrderStatusLabels,
   localOrderStatusTone,
@@ -46,13 +45,11 @@ export function localOrderPaymentDisplay(order: PaymentOrder): LocalOrderPayment
   if (order.status === 'online_completed') {
     const completion = (order as DetailOrder).onlineCompletion ?? null
     const payment = order.payment ?? null
-    const description = completion
-      ? localOrderOnlineCompletionDescription(completion)
-      : payment?.simulated
-        ? '隔离模拟支付已由服务端确认，订单交易完成；这不是微信真实扣款，也不代表银行到账。'
-        : payment
-          ? '支付渠道已由服务端可信确认，订单在线交易已完成；这不代表已结算到商户银行账户。'
-          : '订单已完成在线交易；支付方式与实付金额以服务端交易明细为准。'
+    const description = completion?.kind === 'zero_amount'
+      ? '已使用消费券兑换。'
+      : (completion?.simulated || payment?.simulated)
+        ? '模拟支付完成，未实际扣款。'
+        : '订单交易已完成。'
     return {
       kind: 'completed',
       label: '交易完成',
@@ -83,8 +80,8 @@ export function localOrderPaymentDisplay(order: PaymentOrder): LocalOrderPayment
       tone: 'amber',
       description:
         payment.status === 'paid'
-          ? '服务端已收到支付事实，正在同步订单完成状态；请稍后刷新，不要重复支付。'
-          : '渠道操作已结束，支付结果仍在确认中；请稍后刷新，不要重复支付。',
+          ? '已收到付款，正在确认订单。请勿重复付款。'
+          : '支付结果待确认，请勿重复付款。',
       payment,
     }
   }
@@ -93,9 +90,7 @@ export function localOrderPaymentDisplay(order: PaymentOrder): LocalOrderPayment
       kind: 'failed',
       label: '支付失败',
       tone: 'rose',
-      description: payment.failureMessage?.trim()
-        ? `支付未完成：${payment.failureMessage}`
-        : '支付未完成。请刷新状态，确认服务端允许后再重新支付。',
+      description: '支付未完成，请重试。',
       payment,
     }
   }
@@ -104,7 +99,7 @@ export function localOrderPaymentDisplay(order: PaymentOrder): LocalOrderPayment
       kind: 'closed',
       label: '支付已关闭',
       tone: 'slate',
-      description: '本次支付已关闭或超过支付单有效期；订单是否可重新支付以订单状态为准。',
+      description: '本次支付已关闭。',
       payment,
     }
   }
@@ -126,7 +121,7 @@ export function localOrderPaymentDisplay(order: PaymentOrder): LocalOrderPayment
       kind: 'zero',
       label: '待兑换',
       tone: 'amber',
-      description: '消费券已全额抵扣，实际支付 ¥0.00；请使用消费券完成兑换。',
+      description: '无需付款，请确认兑换。',
       payment,
     }
   }
@@ -136,7 +131,7 @@ export function localOrderPaymentDisplay(order: PaymentOrder): LocalOrderPayment
       kind: 'pending',
       label: '待支付',
       tone: 'amber',
-      description: '订单已建立，尚未完成支付。',
+      description: '订单待付款。',
       payment,
     }
   }
@@ -146,7 +141,7 @@ export function localOrderPaymentDisplay(order: PaymentOrder): LocalOrderPayment
       kind: 'pending',
       label: '待支付',
       tone: 'amber',
-      description: '订单已建立，尚未完成支付。',
+      description: '订单待付款。',
       payment,
     }
   }
@@ -170,16 +165,16 @@ export function paymentActionLabel(
   }
   if (capabilities.wechatJsapiAvailable) {
     if (!inWechat) {
-      return { label: '微信支付', disabledReason: '请在微信内打开后完成支付。' }
+      return { label: `微信支付 ¥${(amountCents / 100).toFixed(2)}`, disabledReason: '请在微信内打开后完成支付。' }
     }
-    return { label: '微信支付', disabledReason: null }
+    return { label: `微信支付 ¥${(amountCents / 100).toFixed(2)}`, disabledReason: null }
   }
   return {
     label: '支付暂不可用',
     disabledReason:
       capabilities.wechatUnavailableReason === 'not_configured'
-        ? '支付服务暂未配置，当前仅能登记订单。'
-        : '当前支付能力不可用，请稍后再试。',
+        ? '暂不支持在线支付。'
+        : '支付暂不可用，请稍后再试。',
   }
 }
 

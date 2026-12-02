@@ -5,7 +5,6 @@ import { PageHeader } from '../components/PageHeader'
 import {
   formatLocalDateTime,
   formatLocalPriceCents,
-  localOrderOnlineCompletionDescription,
   localOrderStatusLabels,
 } from '../components/life/localOrderLabels'
 import { describeOrderAttribution } from '../components/life/localOrderAttribution'
@@ -87,28 +86,23 @@ function OrderDetailBody({
           <h2 className="text-[15px] font-semibold text-slate-800">订单状态</h2>
           <StatusPill order={order} />
         </div>
-        <p className="mt-2 break-words text-[12px] leading-5 text-slate-500">
-          {order.status === 'online_completed'
-            ? localOrderOnlineCompletionDescription(order.onlineCompletion)
-            : display.description}
-        </p>
+        {display.kind === 'manual' ? (
+          <p className="mt-2 break-words text-[12px] leading-5 text-slate-500">{display.description}</p>
+        ) : null}
         {order.statusNote ? (
           <p className="mt-2 break-words rounded-xl bg-[#fff7ec] px-3 py-2 text-[11px] leading-5 text-[#8a6132]">
             处理备注：{order.statusNote}
           </p>
         ) : null}
         <p className="mt-2 text-[11px] leading-5 text-slate-400">
-          订单编号 {order.id.slice(0, 8)}…（完整编号仅用于工作人员核对）
+          订单编号 {order.id.slice(0, 8)}…
         </p>
       </section>
 
       <LocalOrderPaymentPanel order={order} onRefresh={refreshOrder} />
 
       <section className="mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-        <h2 className="text-[15px] font-semibold text-slate-800">商品快照</h2>
-        <p className="mt-1 text-[11px] leading-5 text-slate-400">
-          快照在登记时冻结，商品后续改价或下架都不会改写这笔订单。
-        </p>
+        <h2 className="text-[15px] font-semibold text-slate-800">商品明细</h2>
         <dl className="mt-2 divide-y divide-slate-100 border-t border-slate-100">
           {facts.map(({ label, value }) => (
             <div key={label} className="flex items-start justify-between gap-3 py-2.5">
@@ -119,9 +113,6 @@ function OrderDetailBody({
             </div>
           ))}
         </dl>
-        <p className="mt-2 text-[10px] leading-4 text-slate-400">
-          券抵扣与应付/实付金额来自服务端冻结快照；订单登记不等于付款成功，支付状态以服务端为准。
-        </p>
         {order.note ? (
           <p className="mt-2 break-words rounded-xl bg-slate-50 px-3 py-2.5 text-[12px] leading-5 text-slate-500">
             我的备注：{order.note}
@@ -153,7 +144,7 @@ function OrderDetailBody({
             </div>
           </dl>
           <p className="mt-2 text-[11px] leading-5 text-[#52786c]">
-            该结论只是运营人员对订单事实的人工确认，不代表已收款、已成交或业务已开通。
+            核验通过不代表已付款。
           </p>
         </section>
       ) : null}
@@ -212,7 +203,7 @@ export function MyOrderDetailPage() {
         backLabel={backLabel}
         icon={ClipboardList}
         title="订单详情"
-        subtitle="本地商品登记 · 处理进度"
+        subtitle="本地商品"
       />
 
       {state.status === 'loading' ? (
