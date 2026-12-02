@@ -8,6 +8,8 @@ const read = (path) => readFileSync(join(root, path), 'utf8')
 
 const page = read('src/pages/SilverNeighborhoodCampaignPage.tsx')
 const poster = read('src/components/activity/ActivitySharePoster.tsx')
+const homeSheet = read('src/components/home/ActivityShareSheet.tsx')
+const png = read('src/components/activity/invitePosterPng.ts')
 const image = read('src/components/activity/ActivityImage.tsx')
 const artwork = read('src/components/activity/ActivityArtwork.tsx')
 const discovery = read('src/pages/CommunityDiscoveryPage.tsx')
@@ -55,7 +57,7 @@ test('hero has a real candidate chain and keeps the historical fallback last', (
   assert.match(visual, /activityFallbackImageUrl\(baseUrl, activityTitle\)/)
 })
 
-test('share poster is one real poster image with a fixed separate white QR area', () => {
+test('both invite sheets use the same long-press PNG poster and retain a real QR fallback', () => {
   assert.match(page, /<ActivitySharePoster/)
   assert.match(page, /shareUrl=\{shareUrl\}/)
   // The QR value is the shared invite URL built from the real activity id.
@@ -73,9 +75,18 @@ test('share poster is one real poster image with a fixed separate white QR area'
   assert.match(poster, /max-w-\[300px\]/)
   assert.match(poster, /max-w-full/)
   assert.match(poster, /size=\{148\}/)
-  // No arbitrary poster coordinate editor and no fake screenshot download.
-  assert.doesNotMatch(poster, /draggable|截图|download/i)
-  assert.match(page, /截图保存暂未开放/)
+  assert.match(homeSheet, /<ActivitySharePoster/)
+  assert.match(homeSheet, /shareUrl=\{shareUrl\}/)
+  assert.match(poster, /<img\s+src=\{png\}/)
+  assert.match(poster, /长按海报，保存图片或发送给好友/)
+  assert.match(poster, /WebkitTouchCallout: 'default'/)
+  assert.match(poster, /key=\{JSON\.stringify\(input\)\}/)
+  assert.match(poster, /海报生成失败，可扫码或复制邀请链接/)
+  assert.match(png, /serializeToString\(qrSvg\)/)
+  assert.match(png, /canvas\.toDataURL\('image\/png'\)/)
+  assert.match(png, /image\.crossOrigin = 'anonymous'/)
+  assert.match(png, /paintPoster\(input, qr, null\)/)
+  assert.doesNotMatch(page, /截图保存暂未开放/)
 })
 
 test('WeChat share metadata comes from the current activity visual projection', () => {

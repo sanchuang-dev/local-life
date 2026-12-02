@@ -621,7 +621,7 @@ export function SilverNeighborhoodCampaignPage() {
                   className="activity-themed-cta flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl px-2 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
                 >
                   <Share2 size={17} aria-hidden="true" />
-                  {wechatShare.isWechat ? '微信内分享' : '转发给好友'}
+                  {wechatShare.isWechat ? '分享链接' : '转发给好友'}
                 </button>
                 <button
                   type="button"
@@ -634,8 +634,8 @@ export function SilverNeighborhoodCampaignPage() {
               </div>
               <p className="mt-2 text-center text-[11px] leading-4 text-slate-400">
                 {wechatShare.isWechat
-                  ? '请通过微信右上角「···」菜单发送给朋友或分享到朋友圈；也可复制链接或扫码。'
-                  : '二维码、转发与复制使用同一条链接；截图保存暂未开放。'}
+                  ? '也可通过微信右上角「···」菜单分享邀请链接。'
+                  : '可长按海报保存，也可分享活动链接。'}
               </p>
               <div className="text-center text-[12px] font-medium" aria-live="polite">
                 {wechatShare.isWechat && wechatShare.status === 'loading'
@@ -662,7 +662,6 @@ export function SilverNeighborhoodCampaignPage() {
             shareUrl={shareUrl}
             seatsFilled={team?.seatsFilled ?? null}
             seatsTotal={team?.seatsTotal ?? null}
-            selfParticipation={Boolean(selfParticipation)}
           />
         ) : (
           <p className="rounded-xl bg-slate-50 p-3 text-[13px] leading-6 text-slate-500">
