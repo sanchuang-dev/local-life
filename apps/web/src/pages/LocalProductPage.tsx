@@ -159,18 +159,19 @@ export function LocalProductPage() {
   )
   const paymentIntro =
     paymentCapabilities.state.status === 'loading'
-      ? '正在确认支付能力…'
+      ? '正在加载支付方式…'
       : paymentCapabilities.state.status === 'error'
-        ? '暂时无法确认支付能力；提交订单后仍可在订单页查看真实状态。'
+        ? '支付方式暂不可用，可先提交订单。'
         : capabilities?.mockAvailable
-          ? '提交订单后可进行模拟支付（隔离测试环境，不会发生真实微信扣款）。'
+          ? '测试环境，模拟支付不扣款。'
           : capabilities?.wechatJsapiAvailable
-            ? '提交订单后可在微信内完成支付；支付结果以服务端确认和订单状态为准。'
-            : '当前支付服务暂未配置，仅登记办理意向，平台不收款。'
-  const refreshRegisteredOrder = async (): Promise<LocalOrderDetail | null> => {
+            ? '提交后可使用微信支付。'
+            : '暂不支持在线支付，可登记订单。'
+  const refreshRegisteredOrder = async (signal?: AbortSignal): Promise<LocalOrderDetail | null> => {
     if (!registeredOrder) return null
-    const fresh = await getMyLocalOrder(registeredOrder.id)
-    setRegisteredOrder(fresh)
+    const fresh = await getMyLocalOrder(registeredOrder.id, signal)
+    if (signal?.aborted) return null
+    setRegisteredOrder((current) => current?.id === fresh.id ? fresh : current)
     return fresh
   }
   const teamOptions = useLocalOrderTeamOptions({
@@ -451,7 +452,7 @@ export function LocalProductPage() {
             aria-labelledby="local-register-heading"
           >
             <h2 id="local-register-heading" className="text-[15px] font-semibold text-slate-800">
-              登记订单 / 提交办理意向
+              {canStartOnlinePayment ? '确认订单' : '登记订单 / 提交办理意向'}
             </h2>
             <p className="mt-1.5 text-[12px] leading-5 text-slate-500">
               {paymentIntro}
@@ -514,7 +515,7 @@ export function LocalProductPage() {
                 ))}
               </dl>
               <p className="mt-2 text-[10px] leading-4 text-slate-400">
-                商品总额按参考单价计算；券抵扣与应付/实付金额以服务端登记结果为准。
+                实际金额以订单为准。
               </p>
             </div>
 
@@ -548,7 +549,7 @@ export function LocalProductPage() {
                       {couponWallet.state.message}
                     </p>
                     <p className="mt-0.5 text-[10px] leading-4 text-slate-400">
-                      未读取到券包时不会替你选择消费券，本单仍可不使用消费券登记。
+                      暂无法读取消费券，可不使用券下单。
                     </p>
                     <button
                       type="button"
@@ -561,11 +562,11 @@ export function LocalProductPage() {
                   </div>
                 ) : couponWallet.state.status === 'unauthenticated' ? (
                   <p className="mt-1.5 text-[11px] leading-5 text-slate-500">
-                    登录状态已失效，暂未读取到消费券；本单仍可不使用消费券登记。
+                    请重新登录查看消费券。
                   </p>
                 ) : couponWallet.state.status === 'ready' && couponItems.length === 0 ? (
                   <p className="mt-1.5 text-[11px] leading-5 text-slate-500">
-                    你的账户暂无消费券，本单将按商品总额登记。
+                    暂无消费券。
                   </p>
                 ) : couponWallet.state.status === 'ready' ? (
                   <>
@@ -592,7 +593,7 @@ export function LocalProductPage() {
                             不使用消费券
                           </span>
                           <span className="mt-0.5 block text-[10px] leading-4 text-slate-400">
-                            按商品总额登记，不占用任何消费券。
+                            按商品总额付款。
                           </span>
                         </span>
                       </label>
@@ -667,12 +668,12 @@ export function LocalProductPage() {
                   </p>
                   <p className="mt-1 flex items-start gap-1.5 text-[10px] leading-4 text-slate-400">
                     <LockKeyhole size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
-                    归属在登记时锁定，提交后不能转团或修改。
+                    提交后不可更换消费团。
                   </p>
                 </>
               ) : !session ? (
                 <p className="mt-1.5 text-[11px] leading-5 text-slate-500">
-                  登录后可读取你可参与的消费团，并确认本单归属。
+                  登录后选择消费团。
                 </p>
               ) : teamOptions.state.status === 'loading' ? (
                 <p
@@ -689,7 +690,7 @@ export function LocalProductPage() {
                     {teamOptions.state.message}
                   </p>
                   <p className="mt-0.5 text-[10px] leading-4 text-slate-400">
-                    未读取到归属前不能登记，避免把订单错误地计入或排除消费团。
+                    暂无法读取消费团，请重试。
                   </p>
                   <button
                     type="button"
@@ -713,7 +714,7 @@ export function LocalProductPage() {
                     <>
                       <p className="mt-1.5 text-[12px] font-semibold text-slate-700">不参与消费团</p>
                       <p className="mt-0.5 text-[11px] leading-5 text-slate-500">
-                        你当前没有符合条件的消费团，本单登记不会计入任何团。
+                        暂无可参加的消费团。
                       </p>
                     </>
                   ) : null}
@@ -741,7 +742,7 @@ export function LocalProductPage() {
                   {!attempt && teamMode === 'choice' ? (
                     <>
                       <p className="mt-1.5 text-[11px] leading-5 text-slate-500">
-                        你有多个符合条件的消费团，请主动选择一个；提交后归属不能更改。
+                        请选择一个消费团，提交后不可更换。
                       </p>
                       <fieldset className="mt-2 space-y-2">
                         <legend className="sr-only">选择本单的消费团归属</legend>
@@ -762,7 +763,7 @@ export function LocalProductPage() {
                     <div className="mt-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2">
                       <p className="flex items-start gap-1.5 text-[10px] leading-4 text-slate-500">
                         <LockKeyhole size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
-                        本次重试会沿用原消费团归属、消费券与幂等键，不会切换归属或重复占券。
+                        重试将保留原消费团和消费券。
                       </p>
                       {attemptMayReset ? (
                         <button
@@ -775,7 +776,7 @@ export function LocalProductPage() {
                         </button>
                       ) : (
                         <p className="mt-1.5 text-[10px] leading-4 text-slate-500">
-                          若请求结果不明，请沿用原请求重试或先去“我的订单”核对，避免重复登记。
+                          请先到“我的订单”核对，避免重复下单。
                         </p>
                       )}
                     </div>
@@ -789,7 +790,7 @@ export function LocalProductPage() {
             </div>
 
             <label className="mt-3 block text-[12px] font-medium text-slate-600" htmlFor="local-order-note">
-              备注（选填，会随登记一并保存）
+              备注（选填）
             </label>
             <textarea
               id="local-order-note"
@@ -810,14 +811,14 @@ export function LocalProductPage() {
               >
                 <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[#225c4c]">
                   <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
-                  办理意向已登记
+                  {canStartOnlinePayment ? '订单已提交' : '办理意向已登记'}
                 </p>
                 <p className="mt-1 break-words text-[11px] leading-5 text-[#52786c]">
                   {registeredOrder.status === 'online_completed'
-                    ? '订单已完成在线交易；交易结果以服务端确认与订单状态为准。'
+                    ? '订单交易已完成。'
                     : canStartOnlinePayment
-                      ? '订单已提交。可在下方按实际支付能力继续付款；未完成服务端确认前不会显示交易完成。'
-                      : '订单已提交，工作人员会按登记信息联系你。当前支付服务暂未配置，这不代表业务已开通。'}
+                      ? '请在下方继续付款。'
+                      : '请查看订单详情或等待工作人员联系。'}
                 </p>
                 <p className="mt-1 break-words text-[11px] font-medium leading-5 text-[#225c4c]">
                   处理状态：{localOrderStatusLabels[registeredOrder.status]}
@@ -833,7 +834,7 @@ export function LocalProductPage() {
                 <p className="mt-1.5 break-words text-[11px] leading-5 text-[#225c4c]">
                   消费券：
                   {registeredOrder.snapshot.couponId
-                    ? `已由服务端为该订单占用（编号 ${shortCouponId(registeredOrder.snapshot.couponId)}）`
+                    ? `已用于本单（编号 ${shortCouponId(registeredOrder.snapshot.couponId)}）`
                     : '未使用消费券'}
                 </p>
                 <p className="mt-1 break-words text-[11px] font-medium leading-5 text-[#225c4c]">
@@ -841,7 +842,7 @@ export function LocalProductPage() {
                 </p>
                 <p className="mt-0.5 flex items-start gap-1.5 text-[10px] leading-4 text-[#52786c]">
                   <LockKeyhole size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
-                  归属在登记时锁定，提交后不能修改或转团；以上金额为服务端订单快照，登记成功不等于付款成功。
+                  提交后不可更换消费团。
                 </p>
                 <Link
                   to={`/me/orders/${registeredOrder.id}`}
@@ -881,7 +882,7 @@ export function LocalProductPage() {
                 ) : attempt ? (
                   '重试登记（沿用原归属与消费券）'
                 ) : (
-                  '登记订单 / 提交办理意向'
+                  canStartOnlinePayment ? '提交订单，继续支付' : '登记订单 / 提交办理意向'
                 )}
               </button>
             ) : null}
@@ -890,7 +891,7 @@ export function LocalProductPage() {
               <div className="mt-3 rounded-xl border border-[#f2dcc0] bg-[#fff7ec] px-3.5 py-3">
                 <p className="text-[12px] font-semibold text-[#8a6132]">{unavailableAction}</p>
                 <p className="mt-1 text-[11px] leading-5 text-[#8a6132]/90">
-                  登记订单会写入你的居民账户，因此需要先登录；浏览商品不需要登录。
+                  请先登录。
                 </p>
                 {!session ? (
                   <Link
