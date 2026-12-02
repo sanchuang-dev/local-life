@@ -1,8 +1,8 @@
 import {
-  Alert, App as AntdApp, Button, Card, Descriptions, Drawer, Input, Select,
-  Space, Table, Tag, Typography,
+  Alert, App as AntdApp, Button, Card, Descriptions, Drawer,
+  Space, Tag, Typography,
 } from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+import { DataPanel, type DateRangeValue, type PanelColumn, type PanelFilter, type PanelQuery } from '../shared/components/DataPanel'
 import { useEffect, useState } from 'react'
 import type {
   PaymentDifference, PaymentDifferenceReason, PaymentDifferencesQuery,
@@ -40,7 +40,10 @@ function amount(value: number | null): string {
   return value === null ? '未产生事实' : formatCents(value)
 }
 
-/** This panel augments the existing reconciliation page; it never changes its ledger batches. */
+type PaymentFilters = Omit<PaymentDifferencesQuery, 'page' | 'pageSize' | 'from' | 'to'> & { range?: DateRangeValue }
+const INITIAL_FILTERS: PaymentFilters = { status: 'difference', source: 'all' }
+
+/** Read-only payment reconciliation; independent of ledger batches. */
 export function PaymentReconciliationPanel() {
   const { message } = AntdApp.useApp()
   const { communities, error: scopeError, retry: retryScope } = useAdminFilterOptions()
@@ -48,7 +51,7 @@ export function PaymentReconciliationPanel() {
   const [items, setItems] = useState<PaymentDifference[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [exporting, setExporting] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
@@ -70,7 +73,7 @@ export function PaymentReconciliationPanel() {
         if (controller.signal.aborted) return
         setItems([])
         setTotal(0)
-        setError(describeLocalError(cause, '支付差异查询失败'))
+        setError(new Error(describeLocalError(cause, '支付差异查询失败')))
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
@@ -91,9 +94,45 @@ export function PaymentReconciliationPanel() {
     return () => controller.abort()
   }, [detailId])
 
-  function update(patch: Partial<PaymentDifferencesQuery>) {
-    setQuery((prior) => ({ ...prior, ...patch, page: 1 }))
+  const panelQuery: PanelQuery<PaymentFilters, never> = {
+    page: query.page,
+    pageSize: query.pageSize,
+    filters: {
+      status: query.status, source: query.source, reason: query.reason,
+      communityId: query.communityId, range: { start: query.from, end: query.to },
+    },
   }
+
+  function applyQuery(next: PanelQuery<PaymentFilters, never>) {
+    const { range, ...filters } = next.filters
+    if (range?.start && range.end && range.start > range.end) {
+      message.warning('结束日期不能早于开始日期')
+      return false
+    }
+    setQuery({
+      ...filters, status: filters.status ?? 'difference', source: filters.source ?? 'all',
+      from: range?.start, to: range?.end, page: next.page, pageSize: next.pageSize,
+    })
+    return true
+  }
+
+  const filters: PanelFilter<PaymentFilters>[] = [
+    { key: 'status', label: '核查状态', kind: 'select', options: [
+      { label: '仅异常', value: 'difference' },
+      { label: '全部', value: 'all' },
+      { label: '本地一致', value: 'consistent' },
+      { label: '待支付', value: 'awaiting' },
+    ] },
+    { key: 'source', label: '支付来源', kind: 'select', options: [
+      { label: '全部来源', value: 'all' },
+      { label: '模拟 Mock', value: 'mock' },
+      { label: '微信 JSAPI', value: 'wechat_jsapi' },
+      { label: '零元券单', value: 'zero_amount' },
+    ] },
+    { key: 'communityId', label: '社区', kind: 'select', options: communityOptionsOf(communities) },
+    { key: 'reason', label: '差异类型', kind: 'select', options: Object.entries(REASONS).map(([value, label]) => ({ value, label })), advanced: true },
+    { key: 'range', label: '业务日', kind: 'dateRange', advanced: true },
+  ]
 
   async function exportCurrent() {
     setExporting(true)
@@ -107,7 +146,7 @@ export function PaymentReconciliationPanel() {
     }
   }
 
-  const columns: ColumnsType<PaymentDifference> = [
+  const columns: PanelColumn<PaymentDifference, never>[] = [
     {
       title: '订单 / 商户单号',
       key: 'order', width: 220,
@@ -126,7 +165,7 @@ export function PaymentReconciliationPanel() {
             {REASONS[row.reason]}
           </Tag>
           <Typography.Text type="secondary">
-            {row.source === 'zero_amount' ? '零元券单，无渠道现金' : row.simulated ? 'Mock · 仅测试' : '微信 JSAPI · 渠道账单未核对'}
+            {row.source === 'zero_amount' ? '零元券单，无渠道现金' : row.simulated ? 'Mock · 仅测试' : '微信 JSAPI'}
           </Typography.Text>
         </Space>
       ),
@@ -141,98 +180,32 @@ export function PaymentReconciliationPanel() {
         </Space>
       ),
     },
-    { title: '银行', key: 'bank', width: 85, render: () => <Tag>未核实</Tag> },
-    {
-      title: '操作', key: 'action', width: 95,
-      render: (_value, row) => <Button size="small" onClick={() => setDetailId(row.intentId)}>核查详情</Button>,
-    },
   ]
 
   return (
     <>
-      <Card
-        size="small"
-        title="支付异常核查 · 本地事实"
-        extra={<Space wrap><Button onClick={() => setRefresh((v) => v + 1)}>刷新</Button><Button loading={exporting} onClick={() => void exportCurrent()}>导出当前筛选 CSV</Button></Space>}
-      >
-        <PageInfoAlert
-          title="本地对账不等于微信渠道或银行账单核对"
-          description="仅对比支付单、订单完成、渠道证据与既有经营账本；Mock 永不计为真实收款。没有微信渠道账单时，即使本地一致也不得称为微信对账通过。日期筛选按北京时间的支付单创建日计算。"
-        />
-        <Space wrap size={8} style={{ marginBottom: 12 }}>
-          <Select<PaymentDifferencesQuery['status']>
-            aria-label="核查状态"
-            value={query.status}
-            style={{ width: 140 }}
-            options={[
-              { label: '仅异常', value: 'difference' },
-              { label: '全部', value: 'all' },
-              { label: '本地一致', value: 'consistent' },
-              { label: '待支付', value: 'awaiting' },
-            ]}
-            onChange={(status) => update({ status })}
-          />
-          <Select<PaymentDifferencesQuery['source']>
-            aria-label="支付来源"
-            value={query.source}
-            style={{ width: 150 }}
-            options={[
-              { label: '全部来源', value: 'all' },
-              { label: '模拟 Mock', value: 'mock' },
-              { label: '微信 JSAPI', value: 'wechat_jsapi' },
-              { label: '零元券单', value: 'zero_amount' },
-            ]}
-            onChange={(source) => update({ source })}
-          />
-          <Select<PaymentDifferenceReason>
-            aria-label="差异类型"
-            allowClear
-            placeholder="全部差异类型"
-            value={query.reason}
-            style={{ width: 215 }}
-            options={Object.entries(REASONS).map(([value, label]) => ({ value, label }))}
-            onChange={(reason) => update({ reason })}
-          />
-          <Select<string>
-            aria-label="社区"
-            allowClear
-            placeholder="全部授权社区"
-            style={{ width: 160 }}
-            value={query.communityId}
-            options={communityOptionsOf(communities)}
-            onChange={(communityId?: string) => update({ communityId })}
-          />
-          <Input
-            aria-label="开始业务日"
-            type="date" style={{ width: 158 }}
-            value={query.from ?? ''}
-            onChange={(event) => update({ from: event.target.value || undefined })}
-          />
-          <Input
-            aria-label="结束业务日"
-            type="date" style={{ width: 158 }}
-            value={query.to ?? ''}
-            onChange={(event) => update({ to: event.target.value || undefined })}
-          />
-        </Space>
-        {scopeError && <Alert type="warning" description={scopeError} action={<Button onClick={retryScope}>重试社区加载</Button>} style={{ marginBottom: 12 }}/>}
-        {error && <Alert type="error" description={error} action={<Button onClick={() => setRefresh((v) => v + 1)}>重试</Button>} style={{ marginBottom: 12 }}/>}
-        <Table<PaymentDifference>
-          rowKey="intentId"
-          size="small"
-          columns={columns}
-          dataSource={items}
-          loading={loading}
-          scroll={{ x: 830 }}
-          pagination={{
-            current: query.page, pageSize: query.pageSize, total,
-            showSizeChanger: true, pageSizeOptions: [10, 20, 50, 100],
-            showTotal: (value) => '本地核查记录 ' + value + ' 笔',
-            onChange: (page, pageSize) => setQuery((prior) => ({ ...prior, page, pageSize })),
-          }}
-          locale={{ emptyText: '当前条件没有支付差异记录' }}
-        />
-      </Card>
+      <PageInfoAlert
+        title="核查口径"
+        description="业务日按北京时间的支付单创建日计算；Mock 不计入真实收款。"
+      />
+      {scopeError && <Alert type="warning" description={scopeError} action={<Button onClick={retryScope}>重试社区加载</Button>}/>}
+      <DataPanel<PaymentDifference, PaymentFilters, never>
+        id="payment-reconciliation"
+        label="支付核查列表"
+        rowKey={(row) => row.intentId}
+        query={panelQuery}
+        onQueryChange={applyQuery}
+        initialFilters={INITIAL_FILTERS}
+        data={{ rows: items, total, loading, error: error ?? undefined }}
+        filters={filters}
+        columns={columns}
+        onRefresh={() => setRefresh((value) => value + 1)}
+        toolbarExtra={<Button loading={exporting} onClick={() => void exportCurrent()}>导出当前筛选 CSV</Button>}
+        rowActions={() => [{ key: 'detail', label: '核查详情', onClick: (row) => setDetailId(row.intentId) }]}
+        pageSizeOptions={[10, 20, 50, 100]}
+        errorTitle="支付核查加载失败"
+        emptyText="当前条件没有支付核查记录"
+      />
       <Drawer
         title="支付差异定位（只读）"
         open={detailId !== null}
@@ -247,13 +220,15 @@ export function PaymentReconciliationPanel() {
             <Alert
               type={detail.status === 'difference' ? 'warning' : 'info'}
               title={REASONS[detail.reason]}
-              description="只能查看原始事实、定位支付单并交由人工核查；此处不能修账、补单、制造渠道成功或推断银行到账。"
+              description="本页仅供核查，不修改支付或账本。"
             />
             <Descriptions bordered size="small" column={1}>
               <Descriptions.Item label="支付单">{detail.intentId}</Descriptions.Item>
               <Descriptions.Item label="订单">{detail.orderId}</Descriptions.Item>
               <Descriptions.Item label="来源">{detail.source} {detail.simulated ? '（仅测试）' : ''}</Descriptions.Item>
-              <Descriptions.Item label="本地金额">{amount(detail.netAmountCents)} / {amount(detail.completionAmountCents)} / {amount(detail.ledgerAmountCents)}</Descriptions.Item>
+              <Descriptions.Item label="应付金额">{amount(detail.netAmountCents)}</Descriptions.Item>
+              <Descriptions.Item label="完成金额">{amount(detail.completionAmountCents)}</Descriptions.Item>
+              <Descriptions.Item label="线上账本">{amount(detail.ledgerAmountCents)}</Descriptions.Item>
               <Descriptions.Item label="渠道账单">未接入，不可判定匹配</Descriptions.Item>
               <Descriptions.Item label="银行结算">未核实</Descriptions.Item>
             </Descriptions>

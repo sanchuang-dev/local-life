@@ -94,7 +94,11 @@ describe('admin route table user directory split', () => {
     expect(reconciliation?.element).toBeTruthy()
     expect(settlement?.element).toBeTruthy()
     expect(reconciliation?.element).not.toBe(settlement?.element)
-    expect(findNavPage('/reconciliation')?.label).toBe('经营对账')
+    const payments = children.find((route) => route.path === 'reconciliation/payments')
+    expect(payments?.element).toBeTruthy()
+    expect(payments?.element).not.toBe(reconciliation?.element)
+    expect(findNavPage('/reconciliation')?.label).toBe('对账批次')
+    expect(findNavPage('/reconciliation/payments')?.label).toBe('支付异常核查')
     expect(findNavPage('/settlements')?.label).toBe('分成结算')
   })
 
