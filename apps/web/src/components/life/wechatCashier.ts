@@ -94,3 +94,29 @@ export function waitForPaymentRead(signal: AbortSignal, ms: number): Promise<boo
     signal.addEventListener('abort', abort, { once: true })
   })
 }
+
+/** Bound each HTTP step, not the time a user spends in the native cashier. */
+export async function withPaymentDeadline<T>(
+  parent: AbortSignal,
+  operation: (signal: AbortSignal) => Promise<T>,
+  timeoutMs = 20_000,
+): Promise<T> {
+  const request = new AbortController()
+  const abort = () => request.abort()
+  if (parent.aborted) throw new Error('已离开支付页面')
+  parent.addEventListener('abort', abort, { once: true })
+  const timer = setTimeout(abort, timeoutMs)
+  try {
+    const result = await operation(request.signal)
+    if (request.signal.aborted) throw new Error('支付请求已中断')
+    return result
+  } catch (cause) {
+    if (request.signal.aborted && !parent.aborted) {
+      throw new Error('支付网络请求超时，请核对原订单状态后再试，不要重复付款。')
+    }
+    throw cause
+  } finally {
+    clearTimeout(timer)
+    parent.removeEventListener('abort', abort)
+  }
+}

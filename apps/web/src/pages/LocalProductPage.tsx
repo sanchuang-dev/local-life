@@ -167,10 +167,11 @@ export function LocalProductPage() {
           : capabilities?.wechatJsapiAvailable
             ? '提交订单后可在微信内完成支付；支付结果以服务端确认和订单状态为准。'
             : '当前支付服务暂未配置，仅登记办理意向，平台不收款。'
-  const refreshRegisteredOrder = async (): Promise<LocalOrderDetail | null> => {
+  const refreshRegisteredOrder = async (signal?: AbortSignal): Promise<LocalOrderDetail | null> => {
     if (!registeredOrder) return null
-    const fresh = await getMyLocalOrder(registeredOrder.id)
-    setRegisteredOrder(fresh)
+    const fresh = await getMyLocalOrder(registeredOrder.id, signal)
+    if (signal?.aborted) return null
+    setRegisteredOrder((current) => current?.id === fresh.id ? fresh : current)
     return fresh
   }
   const teamOptions = useLocalOrderTeamOptions({

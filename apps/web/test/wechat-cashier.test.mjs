@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { invokeWechatCashier, waitForPaymentRead } from '../src/components/life/wechatCashier.ts'
+import { invokeWechatCashier, waitForPaymentRead, waitForWechatCashier, withPaymentDeadline } from '../src/components/life/wechatCashier.ts'
 
 const invocation = { appId: 'test-app', timeStamp: '1760000000', nonceStr: 'nonce', package: 'prepay_id=fixture', signType: 'RSA', paySign: 'fixture-signature' }
 
@@ -41,4 +41,34 @@ test('leaving the page during a cashier invocation resolves unknown', async () =
   const pending = invokeWechatCashier({ invoke() {} }, invocation, c.signal)
   c.abort()
   assert.equal(await pending, 'unknown')
+})
+
+test('bridge readiness does not create a fake success and listeners are cleaned up', async () => {
+  const oldWindow = globalThis.window
+  const oldDocument = globalThis.document
+  try {
+    globalThis.window = {}
+    globalThis.document = new EventTarget()
+    const c = new AbortController()
+    await assert.rejects(waitForWechatCashier(c.signal, 5), /尚未就绪/)
+    const expected = { invoke() {} }
+    const waiting = waitForWechatCashier(c.signal)
+    globalThis.window.WeixinJSBridge = expected
+    globalThis.document.dispatchEvent(new Event('WeixinJSBridgeReady'))
+    assert.equal(await waiting, expected)
+    assert.equal(await waitForWechatCashier(c.signal), expected)
+  } finally {
+    globalThis.window = oldWindow
+    globalThis.document = oldDocument
+  }
+})
+
+test('network deadline aborts an in-flight request, never returns a success', async () => {
+  const c = new AbortController()
+  await assert.rejects(withPaymentDeadline(c.signal, signal => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(Error('aborted')), { once: true })
+  }), 5), /超时/)
+  assert.equal(await withPaymentDeadline(c.signal, async () => 'server-response'), 'server-response')
+  c.abort()
+  await assert.rejects(withPaymentDeadline(c.signal, async () => 'never'), /离开/)
 })

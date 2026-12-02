@@ -50,7 +50,7 @@ function OrderDetailBody({
   refreshOrder,
 }: {
   order: LocalOrderDetail
-  refreshOrder: () => Promise<LocalOrderDetail | null>
+  refreshOrder: (signal?: AbortSignal) => Promise<LocalOrderDetail | null>
 }) {
   const display = localOrderPaymentDisplay(order)
   const facts = [

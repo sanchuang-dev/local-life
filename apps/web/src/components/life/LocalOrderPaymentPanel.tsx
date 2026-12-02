@@ -23,7 +23,7 @@ import {
   paymentActionLabel,
 } from './localOrderPayment'
 import { formatLocalPriceCents } from './localOrderLabels'
-import { invokeWechatCashier, waitForWechatCashier, waitForPaymentRead } from './wechatCashier'
+import { invokeWechatCashier, waitForWechatCashier, waitForPaymentRead, withPaymentDeadline } from './wechatCashier'
 
 /**
  * Resident payment panel. It is intentionally a *state reader and action
@@ -31,7 +31,7 @@ import { invokeWechatCashier, waitForWechatCashier, waitForPaymentRead } from '.
  * facts returned by the API. A channel action only asks the server to confirm;
  * it never writes `paid` in React state.
  */
-export function LocalOrderPaymentPanel(props: { order: LocalOrderDetail; onRefresh: () => Promise<LocalOrderDetail | null> }) {
+export function LocalOrderPaymentPanel(props: { order: LocalOrderDetail; onRefresh: (signal?: AbortSignal) => Promise<LocalOrderDetail | null> }) {
   return <OrderPaymentPanel key={props.order.id} {...props} />
 }
 
@@ -40,7 +40,7 @@ function OrderPaymentPanel({
   onRefresh,
 }: {
   order: LocalOrderDetail
-  onRefresh: () => Promise<LocalOrderDetail | null>
+  onRefresh: (signal?: AbortSignal) => Promise<LocalOrderDetail | null>
 }) {
   const auth = useResidentAuth()
   const capabilities = usePaymentCapabilities()
@@ -50,10 +50,14 @@ function OrderPaymentPanel({
   const wechatAttempt = useRef({ terminalId: '', key: newIdempotencyKey() })
   const activeWechat = useRef<AbortController | null>(null)
   const refreshRef = useRef(onRefresh)
+  const refreshController = useRef<AbortController | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [awaitingIntent, setAwaitingIntent] = useState<string | null>(null)
   useEffect(() => { refreshRef.current = onRefresh }, [onRefresh])
-  useEffect(() => () => activeWechat.current?.abort(), [])
+  useEffect(() => () => {
+    activeWechat.current?.abort()
+    refreshController.current?.abort()
+  }, [])
   const display = localOrderPaymentDisplay(order)
   const inWechat = isWechatBrowser()
   const orderPayable = ['registered', 'processing', 'pending_review'].includes(order.status)
@@ -65,9 +69,14 @@ function OrderPaymentPanel({
   useEffect(() => {
     if (!needsWechatRefresh && !waitingForChannel) return
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && !activeWechat.current) {
-        void refreshRef.current().catch(() => undefined)
-      }
+      if (document.visibilityState !== 'visible' || activeWechat.current || refreshController.current) return
+      const controller = new AbortController()
+      refreshController.current = controller
+      void withPaymentDeadline(controller.signal, refreshRef.current).catch((cause) => {
+        if (!controller.signal.aborted) setError(describeLocalError(cause, '暂时无法刷新支付状态。'))
+      }).finally(() => {
+        if (refreshController.current === controller) refreshController.current = null
+      })
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
@@ -76,14 +85,20 @@ function OrderPaymentPanel({
   if (display.kind === 'manual') return null
 
   const refresh = async () => {
+    if (refreshController.current || activeWechat.current) return
+    const controller = new AbortController()
+    refreshController.current = controller
     setError(null)
     try {
-      await onRefresh()
+      await withPaymentDeadline(controller.signal, refreshRef.current)
     } catch (cause) {
+      if (controller.signal.aborted) return
       if (isLocalApiError(cause) && cause.status === 401) {
         reportResidentSessionExpired()
       }
       setError(describeLocalError(cause, '暂时无法刷新支付状态，请稍后重试。'))
+    } finally {
+      if (refreshController.current === controller) refreshController.current = null
     }
   }
 
@@ -143,8 +158,10 @@ function OrderPaymentPanel({
         order.snapshot.netPayableCents <= 0 || !inWechat || !auth.session ||
         capabilities.state.status !== 'ready' || !capabilities.state.capabilities.wechatJsapiAvailable) return
     const controller = new AbortController()
+    refreshController.current?.abort()
     activeWechat.current = controller
     const { signal } = controller
+    const readOrder = () => withPaymentDeadline(signal, refreshRef.current)
     setBusy('wechat')
     setNotice(null)
     setError(null)
@@ -153,7 +170,7 @@ function OrderPaymentPanel({
       const bridge = await waitForWechatCashier(signal)
       // Re-read the owned order before any write; UI state can be stale after a
       // previous cashier session, another tab, or a lost HTTP response.
-      const latest = await refreshRef.current()
+      const latest = await readOrder()
       if (signal.aborted) return
       if (!latest || latest.id !== order.id) throw new Error('无法确认最新订单，请刷新后再试。')
       if (!['registered', 'processing', 'pending_review'].includes(latest.status) ||
@@ -171,19 +188,19 @@ function OrderPaymentPanel({
         if (wechatAttempt.current.terminalId !== terminalId) {
           wechatAttempt.current = { terminalId, key: newIdempotencyKey() }
         }
-        const created = await createMyPaymentIntent(csrf, {
+        const created = await withPaymentDeadline(signal, (requestSignal) => createMyPaymentIntent(csrf, {
           localOrderId: latest.id,
           channel: 'wechat_jsapi',
           idempotencyKey: wechatAttempt.current.key,
-        }, signal)
+        }, requestSignal))
         if (signal.aborted) return
         if (created.intent.status !== 'pending' || created.intent.channel !== 'wechat_jsapi') {
-          await refreshRef.current()
+          await readOrder()
           return
         }
         intentId = created.intent.id
       }
-      const prepay = await createMyWechatPrepay(csrf, intentId, signal)
+      const prepay = await withPaymentDeadline(signal, (requestSignal) => createMyWechatPrepay(csrf, intentId, requestSignal))
       if (signal.aborted) return
       if (prepay.paymentIntentId !== intentId || Date.parse(prepay.prepayExpiresAt) <= Date.now()) {
         throw new Error('预支付凭据已失效，请核对订单状态。')
@@ -205,7 +222,7 @@ function OrderPaymentPanel({
       for (const delay of [0, 1000, 2000, 4000]) {
         if (delay && !(await waitForPaymentRead(signal, delay))) break
         if (signal.aborted) break
-        const fresh = await refreshRef.current()
+        const fresh = await readOrder()
         if (signal.aborted) break
         if (fresh?.status === 'online_completed' ||
             (fresh?.payment?.intentId === intentId &&
@@ -220,7 +237,7 @@ function OrderPaymentPanel({
       if (!signal.aborted) {
         if (isLocalApiError(cause) && cause.status === 401) reportResidentSessionExpired()
         setError(describeLocalError(cause, '微信支付未能发起或结果未定，请核对订单后再试。'))
-        await refreshRef.current().catch(() => undefined)
+        await readOrder().catch(() => undefined)
       }
     } finally {
       if (activeWechat.current === controller) activeWechat.current = null
