@@ -10,6 +10,7 @@ import {
 import { Link, useSearchParams } from 'react-router'
 import type { PublicActivityDetail } from '@sanchuang-dev/local-life-contracts'
 import { CampaignSheet } from '../components/CampaignSheet'
+import { InviteCommunityBinding } from '../components/activity/InviteCommunityBinding'
 import { ParticipationTeamCard } from '../components/activity/ParticipationTeamCard'
 import { PurchaseRewardCard } from '../components/activity/PurchaseRewardCard'
 import { RewardProgressCard } from '../components/activity/RewardProgressCard'
@@ -281,6 +282,7 @@ export function SilverNeighborhoodCampaignPage() {
     ? '银发社区欢乐季，三人成团·天天有礼。'
     : `${activity?.title ?? '活动'}主视觉`
   const auth = useResidentAuth()
+  const [bindingRefresh, setBindingRefresh] = useState(0)
   // One-off `?auth=success` / `?auth_error=code` markers, read once before the
   // page-level cleanup strips them from the address bar (#92).
   const [loginResult] = useState<ActivityLoginResult>(() => readActivityLoginResult())
@@ -468,6 +470,22 @@ export function SilverNeighborhoodCampaignPage() {
         </div>
       </section>
 
+      {activity && activity.id === requestedActivityId && inviteParam.code && auth.session &&
+      activity.status === 'published' && new Date(activity.endsAt).getTime() > Date.now() ? (
+        <InviteCommunityBinding
+          key={`${auth.session.user.id}:${activity.id}:${inviteParam.code}`}
+          activityCommunityId={activity.community.id}
+          sessionKey={auth.session.user.id}
+          csrfToken={auth.session.csrfToken}
+          onBound={() => {
+            participation.refresh()
+            rewardProgress.refresh()
+            purchaseProgress.reload()
+            couponWallet.reload()
+            setBindingRefresh((value) => value + 1)
+          }}
+        />
+      ) : null}
       <ParticipationTeamCard
         activity={activity}
         loginActivityId={requestedActivityId && activity ? activity.id : null}
@@ -500,6 +518,7 @@ export function SilverNeighborhoodCampaignPage() {
 
       {activity ? (
         <DailyDrawCard
+          key={bindingRefresh}
           key={activity.id}
           activityId={activity.id}
           userId={auth.session?.user.id ?? null}
