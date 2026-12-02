@@ -20,7 +20,7 @@ export function LocalCatalogSection({ activityId = null }: { activityId?: string
       <header className="life-shelf-card__header">
         <span className="life-shelf-card__icon" aria-hidden="true"><ShoppingBasket size={23} strokeWidth={1.9} /></span>
         <div className="life-shelf-card__heading">
-          <h3 id="life-local-title">本地好物</h3>
+          <h3 id="life-local-title">广电好物</h3>
           <p>社区上架商品</p>
         </div>
       </header>

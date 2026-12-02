@@ -42,7 +42,7 @@ export function LifePage() {
       <nav className="life-market__shortcuts" aria-label="惠生活快捷入口">
         <button type="button" onClick={() => jumpTo('life-local')}>
           <span className="life-market__shortcut-icon life-market__shortcut-icon--green"><ShoppingBasket size={23} aria-hidden="true" /></span>
-          <span>本地好物</span>
+          <span>广电好物</span>
         </button>
         <button type="button" onClick={() => jumpTo('life-offers')}>
           <span className="life-market__shortcut-icon life-market__shortcut-icon--coral"><Tag size={23} aria-hidden="true" /></span>
