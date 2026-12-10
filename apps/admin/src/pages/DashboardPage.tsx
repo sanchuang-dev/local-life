@@ -8,6 +8,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useAdminAuth } from '../app/auth-context'
 import { PageHeader } from '../components/PageHeader'
+import { PromotionEntryControl } from '../components/PromotionEntryControl'
 import { LedgerCompositionChart, LedgerTrendChart } from './DashboardCharts'
 import { recentShanghaiBusinessDays, type DailyLedgerPoint } from './dashboardDates'
 import { listActivities, listAdminCommunities } from '../services/activities'
@@ -158,7 +159,7 @@ export function DashboardPage() {
       <PageHeader
         title="经营工作台"
         description="社区经营数据与趋势，一眼掌握当前状况"
-        extra={<Button icon={<ReloadOutlined/>} onClick={refreshMetrics} loading={currentLoading}>刷新数据</Button>}
+        extra={<>{canOperate && <PromotionEntryControl />}<Button icon={<ReloadOutlined/>} onClick={refreshMetrics} loading={currentLoading}>刷新数据</Button></>}
       />
       <div className="dashboard-body">
         <section className="dashboard-section" aria-label="业务指标">
