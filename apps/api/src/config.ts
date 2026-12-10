@@ -49,6 +49,7 @@ const environmentSchema = z
      * Production must keep it false; the config loader rejects true below.
      */
     PAYMENT_MOCK_ENABLED: z.enum(['true', 'false']).default('false'),
+    ORDER_EXPIRY_ENABLED: z.enum(['true', 'false']).default('false'),
     /**
      * Shared secret for the PAY-03 internal provider-result endpoint. Absent
      * keeps the HTTP surface closed; PAY-11 may still call the service
@@ -285,6 +286,7 @@ export interface ApiConfig {
   authDevEnabled: boolean
   /** PAY-02/PAY-04 isolated Mock driver availability; false in production by validation. */
   paymentMockEnabled: boolean
+  orderExpiryEnabled?: boolean
   paymentInternalToken?: string
   /**
    * PAY-10 single-merchant WeChat Pay runtime. Absent means "not configured":
@@ -470,6 +472,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): ApiConfig {
     webBaseUrl,
     authDevEnabled: value.AUTH_DEV_ENABLED === 'true',
     paymentMockEnabled: value.PAYMENT_MOCK_ENABLED === 'true',
+    orderExpiryEnabled: value.ORDER_EXPIRY_ENABLED === 'true',
     ...(value.PAYMENT_INTERNAL_TOKEN ? { paymentInternalToken: value.PAYMENT_INTERNAL_TOKEN } : {}),
     ...(wechatPay ? { wechatPay } : {}),
     ...(value.CRMEB_BASE_URL && value.CRMEB_OUTAPI_APPID && value.CRMEB_OUTAPI_APPSECRET

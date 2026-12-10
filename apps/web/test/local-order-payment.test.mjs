@@ -105,3 +105,9 @@ test('WeChat payment shows the amount without internal accounting jargon', () =>
   assert.match(localOrderPaymentDisplay(summary({ payment: { status: 'paid' } })).description, /请勿重复付款/)
   assert.match(localOrderPaymentDisplay(summary({ status: 'online_completed', payment: { simulated: true } })).description, /未实际扣款/)
 })
+
+test('server expiry and cancellation reasons take precedence over generic unpaid labels',()=>{
+  assert.equal(localOrderPaymentDisplay(summary({expiryPending:true,payment:{status:'pending'}})).kind,'confirming')
+  assert.equal(localOrderPaymentDisplay(summary({status:'cancelled',cancellationReason:'expiry',payment:{status:'closed'}})).label,'到期取消')
+  assert.equal(localOrderPaymentDisplay(summary({status:'cancelled',cancellationReason:'resident'})).label,'主动取消')
+})

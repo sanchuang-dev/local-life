@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray } from 'drizzle-orm'
 import {
   API_ERROR_CODES,
   localOrderCancelResponseSchema,
@@ -60,6 +60,8 @@ type CancellationConfig = Pick<ApiConfig, 'paymentMockEnabled' | 'nodeEnv' | 'we
 interface CancellationDeps {
   now?: Date
   fetcher?: typeof fetch
+  /** Internal expiry trigger only; never read from an HTTP request. */
+  expiryIntentId?: string
 }
 
 export interface ResidentCancellationResult {
@@ -298,6 +300,9 @@ async function settleLivePaymentIntents(
     .all()
 
   for (const intent of live) {
+    if (deps.expiryIntentId && (intent.id !== deps.expiryIntentId || intent.expiresAt > (deps.now ?? new Date()))) {
+      throw new LocalError(409, API_ERROR_CODES.conflict, '订单已有新的支付请求，不执行到期取消')
+    }
     if (intent.channel === 'mock' && intent.simulated) {
       if (!config.paymentMockEnabled || config.nodeEnv === 'production') {
         throw new LocalError(
@@ -310,7 +315,7 @@ async function settleLivePaymentIntents(
       // trusted cancel result, not a client-side "paid succeeded" shortcut.
       executeMockPaymentAction(db, config, {
         paymentIntentId: intent.id,
-        action: 'cancel',
+        action: deps.expiryIntentId ? 'timeout' : 'cancel',
         source: 'query',
       }, deps.now ? { now: deps.now } : {})
       continue
@@ -356,10 +361,24 @@ async function settleLivePaymentIntents(
   }
 }
 
-/**
- * Resident-initiated cancellation over the existing order/status, coupon and
- * payment kernels. No new state vocabulary, no refund and no ledger write.
- */
+/** Recheck system eligibility inside both preflight and final transactions. */
+function assertExpiryCandidate(tx: LocalTransaction, orderId: string, intentId: string, now: Date): void {
+  const order = tx.select().from(localOrders).where(eq(localOrders.id, orderId)).get()
+  const intents = tx.select().from(paymentIntents).where(eq(paymentIntents.localOrderId, orderId))
+    .orderBy(desc(paymentIntents.createdAt), desc(paymentIntents.id)).all()
+  const latest = intents[0]
+  // A staff-handled order has no agreed automatic deadline. A fresh payment
+  // attempt also supersedes the old timer. Never close a new attempt.
+  if (!order || order.recordSource !== 'resident' || order.status !== 'registered' ||
+      !latest || latest.id !== intentId || latest.kind !== 'channel' || latest.expiresAt > now ||
+      intents.some(intent => intent.status === 'paid' ||
+        (intent.id !== intentId && ['pending', 'confirming'].includes(intent.status)))) {
+    throw new LocalError(409, API_ERROR_CODES.conflict, '订单不符合到期取消条件')
+  }
+  assertCancellationBoundary(tx, orderId, { allowLivePayment: true })
+}
+
+/** Resident-initiated cancellation; preserves the original ownership boundary. */
 export async function cancelResidentOrder(
   db: AppDatabase,
   config: CancellationConfig,
@@ -367,8 +386,33 @@ export async function cancelResidentOrder(
   orderId: string,
   deps: CancellationDeps = {},
 ): Promise<ResidentCancellationResult> {
+  // Only the system entry below can choose expiry attribution.
+  return cancelOrder(db, config, actor, orderId, { ...deps, expiryIntentId: undefined })
+}
+
+/** Internal caller must first acquire the durable expiry claim. */
+export async function cancelExpiredOrder(
+  db: AppDatabase,
+  config: CancellationConfig,
+  orderId: string,
+  intentId: string,
+  now: Date,
+): Promise<ResidentCancellationResult> {
+  return cancelOrder(db, config, null, orderId, { now, expiryIntentId: intentId })
+}
+
+async function cancelOrder(
+  db: AppDatabase,
+  config: CancellationConfig,
+  actor: LocalActor | null,
+  orderId: string,
+  deps: CancellationDeps,
+): Promise<ResidentCancellationResult> {
   const now = deps.now ?? new Date()
-  const initial = requireOwnedOrder(db, actor, orderId)
+  const expiry = actor === null
+  const initial = actor ? requireOwnedOrder(db, actor, orderId)
+    : db.select().from(localOrders).where(eq(localOrders.id, orderId)).get()
+  if (!initial) throw new LocalError(404, API_ERROR_CODES.notFound, '订单不存在')
   if (initial.status === 'cancelled') {
     return {
       alreadyCancelled: true,
@@ -387,7 +431,8 @@ export async function cancelResidentOrder(
   // Refuse obvious money facts before making any outbound call; a replay after a
   // lost response is answered earlier by the `cancelled` branch.
   db.transaction((tx) => {
-    assertCancellationBoundary(tx, orderId, { allowLivePayment: true })
+    if (expiry) assertExpiryCandidate(tx, orderId, deps.expiryIntentId!, now)
+    else assertCancellationBoundary(tx, orderId, { allowLivePayment: true })
   })
 
   await settleLivePaymentIntents(db, config, orderId, deps)
@@ -396,7 +441,7 @@ export async function cancelResidentOrder(
     const order = tx.select().from(localOrders)
       .where(eq(localOrders.id, orderId))
       .get()
-    if (!order || order.residentUserId !== actor.userId) {
+    if (!order || (actor && order.residentUserId !== actor.userId)) {
       throw new LocalError(404, API_ERROR_CODES.notFound, '订单不存在')
     }
     if (order.status === 'cancelled') return false
@@ -405,6 +450,7 @@ export async function cancelResidentOrder(
     }
     // A trusted notification can win the race between the channel calls and this
     // transaction. Re-check every money fact under SQLite's write lock.
+    if (expiry) assertExpiryCandidate(tx, orderId, deps.expiryIntentId!, now)
     assertCancellationBoundary(tx, orderId, { allowLivePayment: false })
 
     const updatedAt = nextUpdatedAt(order.updatedAt, now)
@@ -425,15 +471,15 @@ export async function cancelResidentOrder(
     const couponRelease = releaseUnpaidOrderCoupon(tx, orderId, now)
     insertOrderEvent(tx, {
       orderId,
-      actorUserId: actor.userId,
+      actorUserId: actor?.userId ?? null,
       actorStaffId: null,
       event: 'order.status_changed',
       fromStatus: order.status,
       toStatus: 'cancelled',
-      note: '居民主动取消订单',
+      note: expiry ? '支付到期，系统自动取消订单' : '居民主动取消订单',
       createdAt: now,
     })
-    insertAudit(tx, actor.userId, 'local_order.cancelled_by_resident', orderId, now, {
+    insertAudit(tx, actor?.userId ?? null, expiry ? 'local_order.cancelled_by_expiry' : 'local_order.cancelled_by_resident', orderId, now, {
       fromStatus: order.status,
       couponRelease,
     })

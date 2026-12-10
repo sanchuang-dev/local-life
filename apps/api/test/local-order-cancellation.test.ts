@@ -46,6 +46,9 @@ import {
   paymentReviewExceptions,
 } from '../src/db/schema.js'
 import { seedConfirmedCommunity } from './resident-community-fixtures.js'
+import { runDueOrderExpiry, startOrderExpiryScheduler } from '../src/local/order-expiry.js'
+import { setTimeout as delay } from 'node:timers/promises'
+import { createPaymentIntent } from '../src/payments/service.js'
 import { executeMockPaymentAction } from '../src/payments/mock-channel.js'
 import {
   TEST_APPID,
@@ -753,4 +756,150 @@ test('late WeChat success after cancellation stays a review exception', async (t
   )
   assert.ok(w.db.select().from(paymentReviewExceptions).all()
     .some((row) => row.kind === 'late_success_after_closed' && row.status === 'open'))
+})
+
+async function createMockIntent(w: World, orderId: string) {
+  const response = await api(w.app, 'POST', PAYMENT_ROUTES.createIntent, {
+    session: w.resident, body: {localOrderId:orderId,channel:'mock',idempotencyKey:randomUUID()},
+  })
+  assert.equal(response.status,201)
+  return paymentIntentCreateResponseSchema.parse(await response.json()).intent
+}
+
+test('ORD-02 due self-service intent closes once; disabled, not-due and no-intent orders stay untouched', async t=>{
+  const w=await createWorld(t,{mock:true})
+  const legacy=await registerOrder(w)
+  const couponId=seedCoupon(w.db,{communityId:w.communityId,userId:w.resident.userId})
+  const order=await registerOrder(w,{couponId})
+  const intent=await createMockIntent(w,order.id)
+  const due=new Date(intent.expiresAt)
+  assert.equal(w.config.orderExpiryEnabled,false)
+  assert.deepEqual(await runDueOrderExpiry(w.db,w.config,due),{attempted:0,cancelled:0,deferred:0})
+  await startOrderExpiryScheduler(w.db,w.config)()
+  const config={...w.config,orderExpiryEnabled:true}
+  assert.equal((await runDueOrderExpiry(w.db,config,new Date(due.getTime()-1))).attempted,0)
+  const second=createDatabase(w.config.databasePath,MIGRATIONS)
+  let outcomes
+  try { outcomes=await Promise.all([runDueOrderExpiry(w.db,config,due),runDueOrderExpiry(second.db,config,due)]) }
+  finally {second.sqlite.close()}
+  assert.equal(outcomes.reduce((sum,r)=>sum+r.cancelled,0),1)
+  assert.equal(outcomes.reduce((sum,r)=>sum+r.attempted,0),1)
+  assert.equal(w.db.select().from(localOrders).where(eq(localOrders.id,legacy.id)).get()?.status,'registered')
+  assert.equal(w.db.select().from(paymentIntents).where(eq(paymentIntents.id,intent.id)).get()?.status,'closed')
+  assert.equal(w.db.select().from(couponIssues).where(eq(couponIssues.id,couponId)).get()?.status,'available')
+  assert.equal(w.db.select().from(couponIssueEvents).where(eq(couponIssueEvents.couponId,couponId)).all().filter(e=>e.kind==='released').length,1)
+  const body=localOrderDetailSchema.parse(await (await detail(w,order.id)).json())
+  assert.equal(body.status,'cancelled')
+  assert.equal(body.cancellationReason,'expiry')
+  assert.equal(body.events.at(-1)?.actor,null)
+  const list=localOrderListResponseSchema.parse(await (await api(w.app,'GET',LOCAL_ORDER_ROUTES.myOrders,{session:w.resident})).json())
+  assert.equal(list.items.find(item=>item.id===order.id)?.cancellationReason,'expiry')
+  assert.equal((await runDueOrderExpiry(w.db,config,new Date(due.getTime()+600_000))).attempted,0)
+  assert.equal(w.db.select().from(localOrderOnlineCompletions).all().length,0)
+})
+
+test('ORD-02 preserves manual workflow and recovers a previously claimed, closed intent',async t=>{
+  const w=await createWorld(t,{mock:true})
+  const config={...w.config,orderExpiryEnabled:true}
+  const manual=await registerOrder(w)
+  const manualIntent=await createMockIntent(w,manual.id)
+  w.db.update(localOrders).set({status:'pending_review'}).where(eq(localOrders.id,manual.id)).run()
+  const order=await registerOrder(w)
+  const intent=await createMockIntent(w,order.id)
+  const due=new Date(intent.expiresAt)
+  // Simulate the durable boundary after a worker claimed and verified closure
+  // but before the order transaction committed.
+  for(let i=0;i<5;i++) w.db.insert(auditLogs).values({id:randomUUID(),actorUserId:null,event:'local_order.expiry_attempt',targetId:intent.id,createdAt:new Date(due.getTime()-(4-i)*300_001),metadata:JSON.stringify({orderId:order.id,attempt:String(i+1)})}).run()
+  executeMockPaymentAction(w.db,w.config,{paymentIntentId:intent.id,action:'timeout',source:'query'},{now:due})
+  assert.equal((await runDueOrderExpiry(w.db,config,due)).attempted,0)
+  // Close and reopen a second connection to the same SQLite file, as on restart.
+  const reopened=createDatabase(w.config.databasePath,MIGRATIONS)
+  try {
+    const r=await runDueOrderExpiry(reopened.db,config,new Date(due.getTime()+300_001))
+    assert.equal(r.cancelled,1)
+  } finally {reopened.sqlite.close()}
+  assert.equal(w.db.select().from(localOrders).where(eq(localOrders.id,manual.id)).get()?.status,'pending_review')
+  assert.equal(w.db.select().from(paymentIntents).where(eq(paymentIntents.id,manualIntent.id)).get()?.status,'pending')
+})
+
+test('ORD-02 USERPAYING never cancels, retries are bounded, and a verified close can recover',async t=>{
+  const holder={no:''}
+  let state='USERPAYING'
+  const w=await createWorld(t,{wechat:request=>{
+    if(request.method==='POST' && request.url.endsWith('/close')) {state='CLOSED';return {status:204,body:''}}
+    return {status:200,body:fakeQuery(holder.no,state)}
+  }})
+  const couponId=seedCoupon(w.db,{communityId:w.communityId,userId:w.resident.userId})
+  const order=await registerOrder(w,{couponId})
+  const intent=await createWechatIntent(w,order.id,holder)
+  const due=new Date(intent.expiresAt)
+  const config={...w.config,orderExpiryEnabled:true}
+  assert.equal((await runDueOrderExpiry(w.db,config,due)).deferred,1)
+  assert.equal((await runDueOrderExpiry(w.db,config,due)).attempted,0)
+  assert.equal(w.db.select().from(localOrders).where(eq(localOrders.id,order.id)).get()?.status,'registered')
+  assert.equal(w.db.select().from(couponIssues).where(eq(couponIssues.id,couponId)).get()?.status,'reserved')
+  assert.deepEqual(w.server?.requests.map(r=>r.method),['GET'])
+  state='NOTPAY'
+  assert.equal((await runDueOrderExpiry(w.db,config,new Date(due.getTime()+300_001))).cancelled,1)
+  assert.deepEqual(w.server?.requests.map(r=>r.method),['GET','GET','POST','GET'])
+  assert.equal(w.db.select().from(couponIssues).where(eq(couponIssues.id,couponId)).get()?.status,'available')
+})
+
+test('ORD-02 uncertain provider parks after five attempts, preserving the reservation',async t=>{
+  const holder={no:''}
+  const w=await createWorld(t,{wechat:()=>({status:200,body:fakeQuery(holder.no,'USERPAYING')})})
+  const couponId=seedCoupon(w.db,{communityId:w.communityId,userId:w.resident.userId})
+  const order=await registerOrder(w,{couponId})
+  const intent=await createWechatIntent(w,order.id,holder)
+  const due=new Date(intent.expiresAt).getTime()
+  const config={...w.config,orderExpiryEnabled:true}
+  for(let i=0;i<5;i++) assert.equal((await runDueOrderExpiry(w.db,config,new Date(due+i*300_001))).deferred,1)
+  assert.equal((await runDueOrderExpiry(w.db,config,new Date(due+6*300_001))).attempted,0)
+  assert.equal(w.server?.requests.length,5)
+  assert.equal(w.db.select().from(couponIssues).where(eq(couponIssues.id,couponId)).get()?.status,'reserved')
+})
+
+test('ORD-02 real timer starts and stops; expired Hono read never claims a paid or cancelled fact early',async t=>{
+  const w=await createWorld(t,{mock:true})
+  const order=await registerOrder(w)
+  // Use the actual domain's frozen deadline calculation with an advanced clock.
+  const intent=createPaymentIntent(w.db,w.config,{userId:w.resident.userId,staffId:null,role:null},
+    {localOrderId:order.id,channel:'mock',idempotencyKey:randomUUID()},
+    {now:new Date(Date.now()-16*60_000)}).intent
+  const before=localOrderDetailSchema.parse(await (await detail(w,order.id)).json())
+  assert.equal(before.expiryPending,true)
+  assert.equal(before.status,'registered')
+  const stop=startOrderExpiryScheduler(w.db,{...w.config,orderExpiryEnabled:true},{intervalMs:10})
+  try {
+    for(let i=0;i<100;i++){
+      if(w.db.select().from(localOrders).where(eq(localOrders.id,order.id)).get()?.status==='cancelled') break
+      await delay(10)
+    }
+    assert.equal(w.db.select().from(localOrders).where(eq(localOrders.id,order.id)).get()?.status,'cancelled')
+  } finally {await stop()}
+  const after=localOrderDetailSchema.parse(await (await detail(w,order.id)).json())
+  assert.equal(after.expiryPending,false)
+  assert.equal(after.cancellationReason,'expiry')
+  assert.equal(w.db.select().from(paymentIntents).where(eq(paymentIntents.id,intent.id)).get()?.status,'closed')
+})
+
+test('ORD-02 payment wins between close and post-close verification',async t=>{
+  const holder={no:''}
+  let state='NOTPAY'
+  const w=await createWorld(t,{wechat:request=>{
+    if(request.method==='POST'&&request.url.endsWith('/close')) {state='SUCCESS';return {status:204,body:''}}
+    return {status:200,body:fakeQuery(holder.no,state)}
+  }})
+  const couponId=seedCoupon(w.db,{communityId:w.communityId,userId:w.resident.userId})
+  const order=await registerOrder(w,{couponId})
+  const intent=await createWechatIntent(w,order.id,holder)
+  const due=new Date(intent.expiresAt)
+  const config={...w.config,orderExpiryEnabled:true}
+  const result=await runDueOrderExpiry(w.db,config,due)
+  assert.equal(result.cancelled,0)
+  assert.equal(w.db.select().from(localOrders).where(eq(localOrders.id,order.id)).get()?.status,'online_completed')
+  assert.equal(w.db.select().from(couponIssues).where(eq(couponIssues.id,couponId)).get()?.status,'redeemed')
+  assert.equal(w.db.select().from(couponIssueEvents).where(eq(couponIssueEvents.couponId,couponId)).all().filter(e=>e.kind==='released').length,0)
+  assert.equal(w.db.select().from(localOrderOnlineCompletions).where(eq(localOrderOnlineCompletions.localOrderId,order.id)).all().length,1)
+  assert.equal((await runDueOrderExpiry(w.db,config,new Date(due.getTime()+300_001))).attempted,0)
 })

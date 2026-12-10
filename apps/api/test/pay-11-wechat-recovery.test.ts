@@ -39,6 +39,7 @@ interface World {
   sqlite: ReturnType<typeof createDatabase>['sqlite']
   directory: string
   dbPath: string
+  reopen: () => ReturnType<typeof createDatabase>
   config: ReturnType<typeof loadConfig>
   intentId: string
   merchantOrderNo: string
@@ -63,7 +64,15 @@ async function setup(
   writeFileSync(join(directory, 'api-v3-key'), API_KEY, { mode: 0o600 })
   const server = await startFakeWechatServer(responder)
   const { db, sqlite } = createDatabase(dbPath, MIGRATIONS)
+  const reopenedConnections: ReturnType<typeof createDatabase>['sqlite'][] = []
+  const reopen = () => {
+    const connection = createDatabase(dbPath, MIGRATIONS)
+    reopenedConnections.push(connection.sqlite)
+    return connection
+  }
   t.after(async () => {
+    // Windows cannot remove SQLite files while any reopened handle is alive.
+    for (const connection of reopenedConnections) if (connection.open) connection.close()
     try { sqlite.close() } catch { /* test may reopen the DB */ }
     await server.close()
     rmSync(directory, { recursive: true, force: true })
@@ -129,7 +138,7 @@ async function setup(
   assert.equal(response.status, 201, text)
   const intent = paymentIntentCreateResponseSchema.parse(JSON.parse(text)).intent
   return {
-    app, db, sqlite, directory, dbPath, config, intentId: intent.id,
+    app, db, sqlite, directory, dbPath, reopen, config, intentId: intent.id,
     merchantOrderNo: intent.merchantOrderNo, orderId, server,
   }
 }
@@ -270,8 +279,7 @@ test('PAY-11 recovery fairness reaches later intents despite 20 earlier unknown 
   assert.equal(first.checked, 20)
   assert.ok(first.results.every((item) => item.outcome === 'uncertain'))
   // Reopen against the same durable SQLite file, not in-memory cursor state.
-  const reopened = createDatabase(w.dbPath, MIGRATIONS)
-  t.after(() => reopened.sqlite.close())
+  const reopened = w.reopen()
   const second = await recoverDueWechatPayments(reopened.db, w.config.wechatPay!, 20, now)
   assert.equal(second.checked, 20)
   const seen = new Set(reopened.db.select().from(wechatPayRecoveryChecks).all()
@@ -440,8 +448,7 @@ test('PAY-11 accepts official EV-prefixed event ids and survives restart/replay'
   const w = await setup(t, () => ({ status: 200, body: '{}' }))
   const notification = encryptedNotification(w, { id: 'EV-2018022511223320873' })
   assert.equal((await notify(w, notification)).status, 200)
-  const reopened = createDatabase(w.dbPath, MIGRATIONS)
-  t.after(() => reopened.sqlite.close())
+  const reopened = w.reopen()
   const newApp = createApp({ db: reopened.db, config: w.config, logRequests: false })
   const retry = await newApp.request(PAYMENT_WECHAT_ROUTES.notify, {
     method: 'POST', headers: notification.headers, body: notification.body,
@@ -538,8 +545,7 @@ test('PAY-11 due recovery scans pending records after reconnect and converges on
   let world: World
   const w = await setup(t, () => ({ status: 200, body: fakeQuery(world, 'SUCCESS') }))
   world = w
-  const reopened = createDatabase(w.dbPath, MIGRATIONS)
-  t.after(() => reopened.sqlite.close())
+  const reopened = w.reopen()
   const { recoverDueWechatPayments } = await import('../src/wechat-pay/recovery-service.js')
   // Local time advances beyond the frozen intent deadline; the query is still
   // the only authority for payment state, not the expiration clock.
