@@ -787,12 +787,7 @@ export function CommunitiesPage({ session }: Props) {
                   </Button>
                 </div>
               ) : (
-                <Alert
-                  type="info"
-                  showIcon
-                  title="尚未配置"
-                  description="本社区暂无居民端企业微信承接入口；配置并启用后才会对已确认本社区的居民展示。"
-                />
+                <Typography.Text type="secondary">尚未配置</Typography.Text>
               )}
               <Divider style={{ margin: 0 }}/>
               <Form form={contactForm} id={OPERATOR_CONTACT_FORM_ID} layout="vertical">

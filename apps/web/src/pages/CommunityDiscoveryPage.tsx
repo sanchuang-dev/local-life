@@ -26,6 +26,8 @@ import {
 } from '../lib/residentCommunity'
 import { useResidentAuth } from '../hooks/useResidentAuth'
 import { useResidentCommunity } from '../hooks/useResidentCommunity'
+import { useOperatorContact } from '../hooks/useOperatorContact'
+import { OperatorContactCard } from '../components/community/OperatorContactCard'
 import { buildResidentLoginHref } from '../components/auth/residentLogin'
 import { ActivityArtwork } from '../components/activity/ActivityArtwork'
 import { resolveActivityArtworkImageUrl } from '../components/activity/activityVisual'
@@ -101,6 +103,11 @@ export function CommunityDiscoveryPage() {
   // Permanent residence is server-owned, including when the current browse choice conflicts.
   // Never derive this banner or the binding CTA from the browsing community.
   const boundCommunityName = residentStatus?.binding?.community.name ?? null
+  const operatorContact = useOperatorContact({
+    sessionKey: auth.session?.staff ? null : auth.session?.user.id ?? null,
+    authLoading: auth.loading,
+    enabled: Boolean(residentStatus?.binding?.community),
+  })
   // Only an explicit logged-out visitor gets the login-first path; a session
   // failure must never be presented as "please log in".
   const needsLogin = !auth.loading && auth.sessionStatus === 'unauthenticated'
@@ -385,7 +392,10 @@ export function CommunityDiscoveryPage() {
 
         <section className="community-home__activities" aria-labelledby="community-activities-title">
           <div className="community-home__section-heading">
-            <h2 id="community-activities-title">社区活动</h2>
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <h2 id="community-activities-title">社区活动</h2>
+              <OperatorContactCard state={operatorContact.state} onReload={operatorContact.reload} />
+            </div>
             <p>{community ? community.name + ' · 已公开发布的活动' : '选择社区后查看活动'}</p>
           </div>
 
