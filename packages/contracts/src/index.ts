@@ -17,6 +17,7 @@ import {
 /** Route identifiers shared by the API and every client that calls it. */
 export const API_ROUTES = {
   health: '/healthz',
+  adminPromotionEntry: '/admin/promotion-entry',
   authMethods: '/auth/methods',
   authCsrf: '/auth/csrf',
   authSession: '/auth/session',
@@ -194,6 +195,13 @@ export const healthResponseSchema = z.object({
 })
 
 export type HealthResponse = z.infer<typeof healthResponseSchema>
+
+/** Only the configured public H5 home, never credentials or attribution. */
+export const promotionEntrySchema = z.object({
+  url: z.string().url().regex(/^https?:\/\/[^/?#@\s]+(?:\/[^?#\s]*)?\/$|^https?:\/\/[^/?#@\s]+\/$/),
+  environment: z.enum(['production', 'mvp', 'local', 'other']),
+})
+export type PromotionEntry = z.infer<typeof promotionEntrySchema>
 
 /** The H5 supplies its *current* absolute URL; the server pins the origin. */
 export const wechatJsSdkSignatureRequestSchema = z.strictObject({
