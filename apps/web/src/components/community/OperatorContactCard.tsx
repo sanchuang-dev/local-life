@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, Download, Gift, Heart, QrCode, Sparkles, X } from 'lucide-react'
+import { Download, Gift, Heart, QrCode, Sparkles, X } from 'lucide-react'
 import type { OperatorContactState } from '../../hooks/useOperatorContact'
 
 type Props = { state: OperatorContactState; onReload: () => void }
@@ -22,10 +22,12 @@ function ContactEntry({ data }: { data: Contact }) {
   const close = () => setOpen(false)
   return (
     <>
-      <button type="button" aria-haspopup="dialog"
+      <button type="button" aria-haspopup="dialog" aria-label="街坊福利，查看邀请二维码"
         onClick={() => { setFailed(false); setLoaded(false); setOpen(true) }}
-        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#fff0d9] px-3 text-[13px] font-bold text-[#a85d24]">
-        <Gift size={17} strokeWidth={2} aria-hidden="true" /> 街坊福利 <ChevronRight size={13} aria-hidden="true" />
+        className="community-home__benefit-corner">
+        <span className="community-home__benefit-corner-label">
+          <Gift size={13} strokeWidth={2} aria-hidden="true" />街坊福利
+        </span>
       </button>
       <dialog ref={dialog} aria-labelledby="benefit-invite-title"
         onCancel={(event) => { event.preventDefault(); close() }}

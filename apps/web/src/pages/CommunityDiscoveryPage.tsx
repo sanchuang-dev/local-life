@@ -144,6 +144,9 @@ export function CommunityDiscoveryPage() {
     : null
   // Effects depend on the stable public-directory ID, not a changing row object.
   const browsingCommunityId = community?.id ?? null
+  // A private contact belongs to the confirmed community, not a different browsed community.
+  const showBenefitCorner = operatorContact.state.status === 'ready' &&
+    (!browsingCommunityId || browsingCommunityId === operatorContact.state.data.community.id)
   const nearby = directory.status === 'ready' && locationStatus === 'success'
     ? directory.items.filter((item) => item.nearby)
     : []
@@ -391,12 +394,11 @@ export function CommunityDiscoveryPage() {
         </section>
 
         <section className="community-home__activities" aria-labelledby="community-activities-title">
-          <div className="community-home__section-heading">
-            <div className="flex min-w-0 items-center justify-between gap-2">
-              <h2 id="community-activities-title">社区活动</h2>
-              <OperatorContactCard state={operatorContact.state} onReload={operatorContact.reload} />
-            </div>
+          <div className={showBenefitCorner ? 'community-home__section-heading community-home__section-heading--benefit' : 'community-home__section-heading'}>
+            <h2 id="community-activities-title">社区活动</h2>
             <p>{community ? community.name + ' · 已公开发布的活动' : '选择社区后查看活动'}</p>
+            {showBenefitCorner && <OperatorContactCard state={operatorContact.state} onReload={operatorContact.reload} />}
+            {operatorContact.state.status === 'error' && <OperatorContactCard state={operatorContact.state} onReload={operatorContact.reload} />}
           </div>
 
           {!community ? (
