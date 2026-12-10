@@ -49,3 +49,57 @@ export function listManagedCommunities() {
 export function listManagedStaff() {
   return adminRequest<{ items: ManagedStaff[] }>('/api/admin/staff')
 }
+
+/** One explicitly configured operator Enterprise WeChat contact (#344). */
+export interface ManagedOperatorContact {
+  staffAccountId: string
+  staffDisplayName: string | null
+  staffUsername: string
+  staffStatus: 'active' | 'disabled'
+  operatorAuthorized: boolean
+  enabled: boolean
+  available: boolean
+  qrImageUrl: string
+  updatedAt: string
+}
+
+export interface ManagedOperatorContactResponse {
+  communityId: string
+  contact: ManagedOperatorContact | null
+}
+
+export function getManagedOperatorContact(communityId: string) {
+  return adminRequest<ManagedOperatorContactResponse>(
+    `/api/admin/communities/${encodeURIComponent(communityId)}/operator-contact`,
+  )
+}
+
+export function saveManagedOperatorContact(
+  communityId: string,
+  input: { staffAccountId: string; qrImageUrl: string },
+  csrfToken: string,
+) {
+  return adminRequest<ManagedOperatorContactResponse>(
+    `/api/admin/communities/${encodeURIComponent(communityId)}/operator-contact`,
+    {
+      method: 'PUT',
+      headers: { 'x-csrf-token': csrfToken },
+      body: JSON.stringify(input),
+    },
+  )
+}
+
+export function setManagedOperatorContactEnabled(
+  communityId: string,
+  enabled: boolean,
+  csrfToken: string,
+) {
+  return adminRequest<ManagedOperatorContactResponse>(
+    `/api/admin/communities/${encodeURIComponent(communityId)}/operator-contact/enabled`,
+    {
+      method: 'PATCH',
+      headers: { 'x-csrf-token': csrfToken },
+      body: JSON.stringify({ enabled }),
+    },
+  )
+}

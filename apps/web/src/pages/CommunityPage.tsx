@@ -1,6 +1,7 @@
 import { ChevronRight, Users } from 'lucide-react'
 import { Link } from 'react-router'
 import { CommunitySceneCards } from '../components/community/CommunitySceneCards'
+import { OperatorContactCard } from '../components/community/OperatorContactCard'
 import { ResidentCommunityStrip } from '../components/community/ResidentCommunityCard'
 import { PageHeader } from '../components/PageHeader'
 import { DemoNote } from '../components/DemoNote'
@@ -8,6 +9,7 @@ import { PendingNotice } from '../components/PendingNotice'
 import { usePendingNotice } from '../hooks/usePendingNotice'
 import { useResidentAuth } from '../hooks/useResidentAuth'
 import { useResidentCommunity } from '../hooks/useResidentCommunity'
+import { useOperatorContact } from '../hooks/useOperatorContact'
 import { BROWSE_ONLY_NOTICE } from '../lib/residentCommunity'
 import {
   communityActivityList,
@@ -27,6 +29,14 @@ export function CommunityPage() {
   const residentCommunity = useResidentCommunity({
     sessionKey: auth.session?.user.id ?? null,
     authLoading: auth.loading,
+  })
+  const boundCommunity = residentCommunity.state.status === 'ready'
+    ? residentCommunity.state.data.binding?.community ?? null
+    : null
+  const operatorContact = useOperatorContact({
+    sessionKey: auth.session?.user.id ?? null,
+    authLoading: auth.loading,
+    enabled: boundCommunity !== null,
   })
 
   return (
@@ -49,6 +59,8 @@ export function CommunityPage() {
         </div>
         <p className="mt-2 text-[11px] leading-4 text-slate-400">{BROWSE_ONLY_NOTICE}</p>
       </div>
+
+      <OperatorContactCard state={operatorContact.state} onReload={operatorContact.reload} />
 
       <DemoNote>
         本页依据 V0.3 社区页迁移，消息、广播与活动均为演示数据，未接入真实社区服务。

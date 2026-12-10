@@ -66,6 +66,7 @@ import type { SmsSender } from './auth/phone.js'
 import { logEvent } from './log.js'
 import { registerActivityRoutes } from './activities/routes.js'
 import { listPublicCommunities } from './communities/discovery.js'
+import { registerCommunityOperatorContactRoutes } from './communities/operator-contact-routes.js'
 import { resolvePublicActivityCommunityId } from './activities/service.js'
 import { registerCrmRoutes } from './crm/routes.js'
 import { registerLocalCatalogRoutes } from './local/routes.js'
@@ -2017,6 +2018,14 @@ export function createApp(options: AppOptions = {}): Hono<AppBindings> {
   })
 
   registerResidentCommunityRoutes(app, {
+    db,
+    config,
+    fail,
+    validCsrf,
+    bodySchemaError,
+  })
+
+  registerCommunityOperatorContactRoutes(app, {
     db,
     config,
     fail,

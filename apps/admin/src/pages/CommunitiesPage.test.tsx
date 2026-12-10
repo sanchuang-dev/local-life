@@ -600,3 +600,109 @@ describe('Community grid territory management', () => {
     await waitFor(() => expect(within(drawer).getByText('暂无运营员授权')).toBeTruthy())
   })
 })
+
+describe('Community operator Enterprise WeChat contact', () => {
+  const QR_URL = 'https://cdn.example.com/wechat/operator-a.png'
+  const operator = {
+    id: '123e4567-e89b-42d3-a456-4266141740c3',
+    username: 'operator.a',
+    displayName: '王运营',
+    role: 'operator',
+    status: 'active',
+    communities: [COMMUNITY_A],
+  }
+
+  it('configures then disables the one explicit QR through the real admin routes', async () => {
+    let contact: Record<string, unknown> | null = null
+    const calls = stubApi((url, init) => {
+      if (url === '/api/admin/communities') return json({ items: [COMMUNITY_A] })
+      if (url === '/api/admin/staff') return json({ items: [operator] })
+      if (url === `/api/admin/communities/${COMMUNITY_A.id}/operator-contact` && !init?.method) {
+        return json({ communityId: COMMUNITY_A.id, contact })
+      }
+      if (url === `/api/admin/communities/${COMMUNITY_A.id}/operator-contact` && init?.method === 'PUT') {
+        contact = {
+          staffAccountId: operator.id,
+          staffDisplayName: operator.displayName,
+          staffUsername: operator.username,
+          staffStatus: 'active',
+          operatorAuthorized: true,
+          enabled: true,
+          available: true,
+          qrImageUrl: QR_URL,
+          updatedAt: '2026-12-10T04:00:00.000Z',
+        }
+        return json({ communityId: COMMUNITY_A.id, contact })
+      }
+      if (
+        url === `/api/admin/communities/${COMMUNITY_A.id}/operator-contact/enabled` &&
+        init?.method === 'PATCH'
+      ) {
+        contact = { ...contact, enabled: false, available: false }
+        return json({ communityId: COMMUNITY_A.id, contact })
+      }
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+
+    renderPage(ADMIN_SESSION)
+    const community = (await screen.findByText('幸福社区')).closest('tr')!
+    fireEvent.click(within(community).getByRole('button', { name: '更多操作' }))
+    const moreMenu = await waitFor(() => {
+      const element = document.querySelector('.ant-dropdown:not(.ant-dropdown-hidden)')
+      expect(element).toBeTruthy()
+      return element as HTMLElement
+    })
+    fireEvent.click(within(moreMenu).getByText('企微二维码'))
+
+    let drawer = document.querySelector('.ant-drawer-open') as HTMLElement
+    expect(await within(drawer).findByText('尚未配置')).toBeTruthy()
+    await chooseOption(within(drawer).getByLabelText('承接运营员'), '王运营 · operator.a')
+    fireEvent.change(
+      within(drawer).getByPlaceholderText('https://cdn.example.com/operator-wechat-qr.png'),
+      { target: { value: QR_URL } },
+    )
+    const saveButton = within(drawer).getByRole('button', { name: /保存配置/ })
+    expect(saveButton.hasAttribute('disabled')).toBe(false)
+    fireEvent.click(saveButton)
+
+    await waitFor(() => expect(methodCalls(
+      calls,
+      `/api/admin/communities/${COMMUNITY_A.id}/operator-contact`,
+      'PUT',
+    )).toHaveLength(1))
+    const put = methodCalls(
+      calls,
+      `/api/admin/communities/${COMMUNITY_A.id}/operator-contact`,
+      'PUT',
+    )[0]!
+    expect((put.init!.headers as Record<string, string>)['x-csrf-token']).toBe(CSRF_TOKEN)
+    expect(JSON.parse(String(put.init!.body))).toEqual({
+      staffAccountId: operator.id,
+      qrImageUrl: QR_URL,
+    })
+    expect(await screen.findByText('企业微信承接人已配置')).toBeTruthy()
+    drawer = document.querySelector('.ant-drawer-open') as HTMLElement
+    expect(within(drawer).getByText('居民端可见')).toBeTruthy()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: '停用入口' }))
+    const modal = await waitFor(() => {
+      const element = document.querySelector('.ant-modal-confirm')
+      expect(element).toBeTruthy()
+      return element as HTMLElement
+    })
+    fireEvent.click(within(modal).getByRole('button', { name: /^停\s*用$/ }))
+    await waitFor(() => expect(methodCalls(
+      calls,
+      `/api/admin/communities/${COMMUNITY_A.id}/operator-contact/enabled`,
+      'PATCH',
+    )).toHaveLength(1))
+    const patch = methodCalls(
+      calls,
+      `/api/admin/communities/${COMMUNITY_A.id}/operator-contact/enabled`,
+      'PATCH',
+    )[0]!
+    expect(JSON.parse(String(patch.init!.body))).toEqual({ enabled: false })
+    expect(await screen.findByText('企业微信承接入口已停用')).toBeTruthy()
+    expect(within(drawer).getByText('居民端不显示')).toBeTruthy()
+  })
+})

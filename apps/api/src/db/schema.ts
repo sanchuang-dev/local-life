@@ -200,6 +200,44 @@ export const staffCommunityAssignments = sqliteTable(
   ],
 )
 
+/**
+ * The ONE operator Enterprise WeChat contact QR configured per community (#344).
+ *
+ * `community_id` is the primary key, so a community can never have two competing
+ * "承接人" defaults. `staff_account_id` must point at an existing `operator` that
+ * still holds `operator_scope` for this community; routes enforce the role and
+ * authorization, and resident reads re-check them on every request so revoking
+ * the operator or disabling the account hides the entry immediately.
+ *
+ * Only an absolute remote image URL is stored: this repository has no binary
+ * upload/asset storage boundary.
+ */
+export const communityOperatorContacts = sqliteTable(
+  'community_operator_contacts',
+  {
+    communityId: text('community_id')
+      .primaryKey()
+      .references(() => communities.id, { onDelete: 'cascade' }),
+    staffAccountId: text('staff_account_id')
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: 'cascade' }),
+    qrImageUrl: text('qr_image_url').notNull(),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    updatedByUserId: text('updated_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    index('community_operator_contact_staff_idx').on(table.staffAccountId),
+    check(
+      'community_operator_contacts_qr_check',
+      sql`length(trim(${table.qrImageUrl})) BETWEEN 1 AND 2048`,
+    ),
+  ],
+)
+
 export const residentCommunityAssignments = sqliteTable(
   'resident_community_assignments',
   {
