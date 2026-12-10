@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   CheckCircle2,
   LoaderCircle,
@@ -31,7 +32,7 @@ import { invokeWechatCashier, waitForWechatCashier, waitForPaymentRead, withPaym
  * facts returned by the API. A channel action only asks the server to confirm;
  * it never writes `paid` in React state.
  */
-export function LocalOrderPaymentPanel(props: { order: LocalOrderDetail; onRefresh: (signal?: AbortSignal) => Promise<LocalOrderDetail | null>; actionGate?: OrderActionGate }) {
+export function LocalOrderPaymentPanel(props: { order: LocalOrderDetail; onRefresh: (signal?: AbortSignal) => Promise<LocalOrderDetail | null>; actionGate?: OrderActionGate; commerce?: boolean; actionContainer?: HTMLElement | null }) {
   return <OrderPaymentPanel key={props.order.id} {...props} />
 }
 
@@ -39,10 +40,14 @@ function OrderPaymentPanel({
   order,
   onRefresh,
   actionGate,
+  commerce = false,
+  actionContainer,
 }: {
   order: LocalOrderDetail
   onRefresh: (signal?: AbortSignal) => Promise<LocalOrderDetail | null>
   actionGate?: OrderActionGate
+  commerce?: boolean
+  actionContainer?: HTMLElement | null
 }) {
   const auth = useResidentAuth()
   const capabilities = usePaymentCapabilities()
@@ -283,14 +288,15 @@ function OrderPaymentPanel({
   const mockEnabled = cap?.mockAvailable === true
   const wechatUnavailable = cap !== null && !cap.mockAvailable && !cap.wechatJsapiAvailable
   const wechatEnabled = cap?.wechatJsapiAvailable === true && !mockEnabled
+  const paymentButton = (button: ReactNode) => commerce && actionContainer ? createPortal(button, actionContainer) : button
 
   return (
     <section
-      className="mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm"
+      className={commerce ? "mt-2 rounded-xl px-2 py-1" : "mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm"}
       aria-labelledby="local-payment-heading"
       aria-busy={busy !== null}
     >
-      <div className="flex items-start justify-between gap-2">
+      <div className={commerce ? "sr-only" : "flex items-start justify-between gap-2"}>
         <div className="min-w-0">
           <h2 id="local-payment-heading" className="text-[15px] font-semibold text-slate-800">
             订单支付
@@ -301,7 +307,7 @@ function OrderPaymentPanel({
         </span>
       </div>
 
-      {display.kind === 'completed' ? (
+      {display.kind === 'completed' && !commerce ? (
         <div className="mt-3 rounded-xl border border-teal-200 bg-[#eef7f2] px-3.5 py-3">
           <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[#225c4c]">
             <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
@@ -315,7 +321,7 @@ function OrderPaymentPanel({
 
       {display.kind === 'zero' ? (
         <div className="mt-3">
-          <div className="rounded-xl bg-[#f4f8f6] px-3.5 py-3 text-[12px] leading-5 text-slate-600">
+          <div className={commerce ? "sr-only" : "rounded-xl bg-[#f4f8f6] px-3.5 py-3 text-[12px] leading-5 text-slate-600"}>
             <p className="flex items-center gap-1.5 font-semibold text-slate-700">
               <Ticket size={14} className="shrink-0 text-teal-700" aria-hidden="true" />
               {order.snapshot.couponDiscountCents > 0 ? '全额消费券抵扣' : '零元订单'}
@@ -328,11 +334,11 @@ function OrderPaymentPanel({
               · 实际支付 {formatLocalPriceCents(0)}
             </p>
           </div>
-          <button
+          {paymentButton(<button
             type="button"
             disabled={cancellationBusy || busy !== null || !auth.session}
             onClick={() => void completeZero()}
-            className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-[14px] font-semibold text-white disabled:opacity-60"
+            className={commerce ? "flex min-h-[44px] items-center justify-center gap-1 rounded-full bg-[#116d63] px-4 text-[14px] font-semibold text-white disabled:opacity-60" : "mt-3 flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-[14px] font-semibold text-white disabled:opacity-60"}
           >
             {busy === 'zero' ? (
               <>
@@ -342,7 +348,7 @@ function OrderPaymentPanel({
             ) : (
               order.snapshot.couponDiscountCents > 0 ? '使用消费券完成兑换' : '确认完成零元订单'
             )}
-          </button>
+          </button>)}
         </div>
       ) : null}
 
@@ -365,7 +371,7 @@ function OrderPaymentPanel({
 
       {display.kind === 'pending' || display.kind === 'failed' || display.kind === 'closed' ? (
         <div className="mt-3">
-          <div className="rounded-xl bg-[#f4f8f6] px-3.5 py-3">
+          <div className={commerce ? "sr-only" : "rounded-xl bg-[#f4f8f6] px-3.5 py-3"}>
             <p className="text-[12px] font-semibold text-slate-700">
               实际应付 {formatLocalPriceCents(order.snapshot.netPayableCents)}
             </p>
@@ -401,7 +407,7 @@ function OrderPaymentPanel({
             </p>
           ) : (
             <>
-              <button
+              {paymentButton(<button
                 type="button"
                 disabled={
                   cancellationBusy || busy !== null ||
@@ -411,7 +417,7 @@ function OrderPaymentPanel({
                   (!mockEnabled && !wechatEnabled)
                 }
                 onClick={() => void (wechatEnabled ? runWechatPayment() : runMockAction('succeed'))}
-                className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-[14px] font-semibold text-white disabled:opacity-60"
+                className={commerce ? "flex min-h-[44px] items-center justify-center gap-1 rounded-full bg-[#116d63] px-4 text-[14px] font-semibold text-white disabled:opacity-60" : "mt-3 flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-[14px] font-semibold text-white disabled:opacity-60"}
               >
                 {busy === 'succeed' || busy === 'wechat' ? (
                   <>
@@ -421,7 +427,7 @@ function OrderPaymentPanel({
                 ) : (
                   action.label
                 )}
-              </button>
+              </button>)}
               {action.disabledReason ? (
                 <p className="mt-1.5 text-[10px] leading-4 text-[#a96b2f]">
                   {action.disabledReason}
