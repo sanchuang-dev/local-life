@@ -394,61 +394,63 @@ export function CommunityDiscoveryPage() {
         </section>
 
         <section className="community-home__activities" aria-labelledby="community-activities-title">
-          <div className={showBenefitCorner ? 'community-home__section-heading community-home__section-heading--benefit' : 'community-home__section-heading'}>
+          <div className="community-home__section-heading">
             <h2 id="community-activities-title">社区活动</h2>
             <p>{community ? community.name + ' · 已公开发布的活动' : '选择社区后查看活动'}</p>
-            {showBenefitCorner && <OperatorContactCard state={operatorContact.state} onReload={operatorContact.reload} />}
             {operatorContact.state.status === 'error' && <OperatorContactCard state={operatorContact.state} onReload={operatorContact.reload} />}
           </div>
 
-          {!community ? (
-            <EmptyState
-              title="选择社区后查看活动"
-              description="选择想浏览的社区，看看那里正在发生什么。"
-              illustration={<ActivityArtwork variant="empty" />}
-            />
-          ) : activities.status === 'loading' ? (
-            <p className="community-home__status" role="status">正在读取已发布活动…</p>
-          ) : activities.status === 'error' ? (
-            <div className="community-home__status community-home__status--error" role="alert">
-              <p>{activities.message}</p>
-              <button type="button" onClick={() => refreshActivities((n) => n + 1)}>重新读取活动</button>
-            </div>
-          ) : activities.items.length === 0 ? (
-            <EmptyState
-              title="这个社区暂无已发布活动"
-              description="可以稍后再来，或者看看其他社区。"
-              illustration={<ActivityArtwork variant="empty" />}
-              action={<button type="button" className="min-h-11" onClick={(e) => openSheet(null, e.currentTarget)}>选择其他社区</button>}
-            />
-          ) : (
-            <div className="community-home__activity-list">
-              {activities.items.map((activity) => (
-                <Link key={activity.id} to={activityDetailHref(activity.id)} className="community-home__activity-card">
-                  <ActivityArtwork
-                    imageUrl={resolveActivityArtworkImageUrl(activity.visualConfig)}
-                    alt={`${activity.title}活动头图`}
-                  />
-                  <span className="community-home__activity-info">
-                    <span className="community-home__activity-top">
-                      <span className="community-home__status-tag">{activityStatus(activity)}</span>
-                      <ChevronRight size={17} aria-hidden="true" />
+          <div className="community-home__activity-content" data-benefit={showBenefitCorner || undefined}>
+            {showBenefitCorner && <OperatorContactCard state={operatorContact.state} onReload={operatorContact.reload} />}
+            {!community ? (
+              <EmptyState
+                title="选择社区后查看活动"
+                description="选择想浏览的社区，看看那里正在发生什么。"
+                illustration={<ActivityArtwork variant="empty" />}
+              />
+            ) : activities.status === 'loading' ? (
+              <p className="community-home__status" role="status">正在读取已发布活动…</p>
+            ) : activities.status === 'error' ? (
+              <div className="community-home__status community-home__status--error" role="alert">
+                <p>{activities.message}</p>
+                <button type="button" onClick={() => refreshActivities((n) => n + 1)}>重新读取活动</button>
+              </div>
+            ) : activities.items.length === 0 ? (
+              <EmptyState
+                title="这个社区暂无已发布活动"
+                description="可以稍后再来，或者看看其他社区。"
+                illustration={<ActivityArtwork variant="empty" />}
+                action={<button type="button" className="min-h-11" onClick={(e) => openSheet(null, e.currentTarget)}>选择其他社区</button>}
+              />
+            ) : (
+              <div className="community-home__activity-list">
+                {activities.items.map((activity) => (
+                  <Link key={activity.id} to={activityDetailHref(activity.id)} className="community-home__activity-card">
+                    <ActivityArtwork
+                      imageUrl={resolveActivityArtworkImageUrl(activity.visualConfig)}
+                      alt={`${activity.title}活动头图`}
+                    />
+                    <span className="community-home__activity-info">
+                      <span className="community-home__activity-top">
+                        <span className="community-home__status-tag">{activityStatus(activity)}</span>
+                        <ChevronRight size={17} aria-hidden="true" />
+                      </span>
+                      <strong>{activity.title}</strong>
+                      {activity.summary && <span className="community-home__summary">{activity.summary}</span>}
+                      <span className="community-home__meta">
+                        <CalendarDays size={14} aria-hidden="true" />
+                        {formatTime(activity.startsAt)} 至 {formatTime(activity.endsAt)}
+                      </span>
+                      <span className="community-home__meta">
+                        <MapPin size={14} aria-hidden="true" />
+                        {activity.location}
+                      </span>
                     </span>
-                    <strong>{activity.title}</strong>
-                    {activity.summary && <span className="community-home__summary">{activity.summary}</span>}
-                    <span className="community-home__meta">
-                      <CalendarDays size={14} aria-hidden="true" />
-                      {formatTime(activity.startsAt)} 至 {formatTime(activity.endsAt)}
-                    </span>
-                    <span className="community-home__meta">
-                      <MapPin size={14} aria-hidden="true" />
-                      {activity.location}
-                    </span>
-                  </span>
-                </Link>
-              ))}
-            </div>
-          )}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
         </section>
 
         <p className="community-home__footnote">社区与活动信息以实际发布为准</p>

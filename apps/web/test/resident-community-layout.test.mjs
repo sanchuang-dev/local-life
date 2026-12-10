@@ -73,13 +73,17 @@ test('bound residents see their actual permanent community and only the full-wid
   assert.match(styles, /\.community-home__banner-title\{[^}]*right:20px/)
 })
 
-test('community benefit corner belongs to the activity heading and only appears for the matching configured community', () => {
+test('community benefit corner appears once on the content boundary, independent of activity count', () => {
   const contact = readFileSync(join(import.meta.dirname, '../src/components/community/OperatorContactCard.tsx'), 'utf8')
   assert.match(home, /const showBenefitCorner = operatorContact\.state\.status === 'ready' &&/)
   assert.ok(home.includes('browsingCommunityId === operatorContact.state.data.community.id'))
   assert.ok(home.includes('{showBenefitCorner && <OperatorContactCard'))
   assert.ok(styles.includes('clip-path:polygon(0 0,100% 0,100% 100%)'))
-  assert.ok(styles.includes('.community-home__section-heading--benefit{min-height:68px;padding-right:80px}'))
+  assert.ok(home.includes('className="community-home__activity-content" data-benefit={showBenefitCorner || undefined}'))
+  assert.equal(home.match(/\{showBenefitCorner && <OperatorContactCard/g)?.length, 1)
+  assert.ok(home.indexOf('{showBenefitCorner && <OperatorContactCard') < home.indexOf('activities.items.map('))
+  assert.ok(styles.includes('.community-home__activity-content{position:relative}'))
+  assert.ok(!styles.includes('community-home__section-heading--benefit'))
   assert.ok(contact.includes('aria-haspopup="dialog"'))
   assert.ok(contact.includes('node.showModal()'))
   assert.ok(contact.includes("WebkitTouchCallout: 'default'"))
