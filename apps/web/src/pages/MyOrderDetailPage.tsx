@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { AlertTriangle, ClipboardList, Clock, RefreshCw } from 'lucide-react'
 import type { LocalOrderDetail, LocalOrderEvent } from '@sanchuang-dev/local-life-contracts'
@@ -11,6 +12,7 @@ import { describeOrderAttribution } from '../components/life/localOrderAttributi
 import { localOrderAmountLines, shortCouponId } from '../components/life/localOrderCoupon'
 import { LocalOrderPaymentPanel } from '../components/life/LocalOrderPaymentPanel'
 import { LocalOrderCancelPanel } from '../components/life/LocalOrderCancelPanel'
+import { createOrderActionLock, type OrderAction, type OrderActionGate } from '../components/life/orderActionGate'
 import { localOrderPaymentDisplay } from '../components/life/localOrderPayment'
 import { useBackTarget } from '../hooks/useBackTarget'
 import { useMyLocalOrder } from '../hooks/useLocalOrders'
@@ -48,9 +50,13 @@ function StatusPill({ order }: { order: LocalOrderDetail }) {
 function OrderDetailBody({
   order,
   refreshOrder,
+  applyOrder,
+  actionGate,
 }: {
   order: LocalOrderDetail
   refreshOrder: (signal?: AbortSignal) => Promise<LocalOrderDetail | null>
+  applyOrder: (order: LocalOrderDetail) => void
+  actionGate: OrderActionGate
 }) {
   const display = localOrderPaymentDisplay(order)
   const facts = [
@@ -66,7 +72,7 @@ function OrderDetailBody({
     {
       label: '消费券',
       value: order.snapshot.couponId
-        ? `已绑定 · ${shortCouponId(order.snapshot.couponId)}`
+        ? `${order.status === 'cancelled' ? '原订单使用' : '已绑定'} · ${shortCouponId(order.snapshot.couponId)}`
         : '未使用',
     },
     { label: '社区', value: order.community.name },
@@ -100,8 +106,8 @@ function OrderDetailBody({
         </p>
       </section>
 
-      <LocalOrderPaymentPanel order={order} onRefresh={refreshOrder} />
-      <LocalOrderCancelPanel key={order.id} order={order} onRefresh={refreshOrder} />
+      <LocalOrderPaymentPanel order={order} onRefresh={refreshOrder} actionGate={actionGate} />
+      <LocalOrderCancelPanel key={order.id} order={order} onRefresh={refreshOrder} onCancelled={applyOrder} actionGate={actionGate} />
 
       <section className="mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
         <h2 className="text-[15px] font-semibold text-slate-800">商品明细</h2>
@@ -195,11 +201,24 @@ export function MyOrderDetailPage() {
   const { localOrderId } = useParams()
   const { backTo, backLabel } = useBackTarget('/me/orders', '返回我的订单')
   const auth = useResidentAuth()
-  const { state, reload, refreshNow } = useMyLocalOrder({
+  const { state, reload, refreshNow, applyOrder } = useMyLocalOrder({
     orderId: localOrderId ?? null,
     sessionKey: auth.session?.user.id ?? null,
     authLoading: auth.loading,
   })
+  const actionLock = useRef(createOrderActionLock())
+  const [active, setActive] = useState<OrderAction | null>(null)
+  const actionGate: OrderActionGate = {
+    active,
+    acquire(action) {
+      if (!actionLock.current.acquire(action)) return false
+      setActive(action)
+      return true
+    },
+    release(action) {
+      if (actionLock.current.release(action)) setActive(null)
+    },
+  }
 
   return (
     <div className="px-4 pb-7 pt-3">
@@ -273,12 +292,13 @@ export function MyOrderDetailPage() {
 
       {state.status === 'ready' ? (
         <>
-          <OrderDetailBody order={state.order} refreshOrder={refreshNow} />
+          <OrderDetailBody order={state.order} refreshOrder={refreshNow} applyOrder={applyOrder} actionGate={actionGate} />
           <div className="mt-4 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={reload}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-4 text-[13px] font-semibold text-slate-600"
+              disabled={active !== null}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-4 text-[13px] font-semibold text-slate-600 disabled:opacity-60"
             >
               <RefreshCw size={14} aria-hidden="true" />
               刷新状态

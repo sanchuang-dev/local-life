@@ -22,6 +22,7 @@ import {
   paymentActionLabel,
 } from './localOrderPayment'
 import { formatLocalPriceCents } from './localOrderLabels'
+import type { OrderActionGate } from './orderActionGate'
 import { invokeWechatCashier, waitForWechatCashier, waitForPaymentRead, withPaymentDeadline } from './wechatCashier'
 
 /**
@@ -30,20 +31,23 @@ import { invokeWechatCashier, waitForWechatCashier, waitForPaymentRead, withPaym
  * facts returned by the API. A channel action only asks the server to confirm;
  * it never writes `paid` in React state.
  */
-export function LocalOrderPaymentPanel(props: { order: LocalOrderDetail; onRefresh: (signal?: AbortSignal) => Promise<LocalOrderDetail | null> }) {
+export function LocalOrderPaymentPanel(props: { order: LocalOrderDetail; onRefresh: (signal?: AbortSignal) => Promise<LocalOrderDetail | null>; actionGate?: OrderActionGate }) {
   return <OrderPaymentPanel key={props.order.id} {...props} />
 }
 
 function OrderPaymentPanel({
   order,
   onRefresh,
+  actionGate,
 }: {
   order: LocalOrderDetail
   onRefresh: (signal?: AbortSignal) => Promise<LocalOrderDetail | null>
+  actionGate?: OrderActionGate
 }) {
   const auth = useResidentAuth()
   const capabilities = usePaymentCapabilities()
   const [busy, setBusy] = useState<MockPaymentAction | 'zero' | 'wechat' | null>(null)
+  const cancellationBusy = actionGate?.active === 'cancel'
   const [error, setError] = useState<string | null>(null)
   const attemptKey = useRef(newIdempotencyKey())
   const wechatAttempt = useRef({ terminalId: '', key: newIdempotencyKey() })
@@ -136,7 +140,7 @@ function OrderPaymentPanel({
   }
 
   const runMockAction = async (action: MockPaymentAction) => {
-    if (busy) return
+    if (busy || (actionGate && !actionGate.acquire('payment'))) return
     setBusy(action)
     setError(null)
     try {
@@ -154,6 +158,7 @@ function OrderPaymentPanel({
       await refresh().catch(() => undefined)
     } finally {
       setBusy(null)
+      actionGate?.release('payment')
     }
   }
 
@@ -161,6 +166,7 @@ function OrderPaymentPanel({
     if (activeWechat.current || busy || waitingForChannel || !orderPayable ||
         order.snapshot.netPayableCents <= 0 || !inWechat || !auth.session ||
         capabilities.state.status !== 'ready' || !capabilities.state.capabilities.wechatJsapiAvailable) return
+    if (actionGate && !actionGate.acquire('payment')) return
     const controller = new AbortController()
     refreshController.current?.abort()
     activeWechat.current = controller
@@ -251,11 +257,12 @@ function OrderPaymentPanel({
     } finally {
       if (activeWechat.current === controller) activeWechat.current = null
       if (!signal.aborted) setBusy(null)
+      actionGate?.release('payment')
     }
   }
 
   const completeZero = async () => {
-    if (busy || !auth.session) return
+    if (busy || !auth.session || (actionGate && !actionGate.acquire('payment'))) return
     setBusy('zero')
     setError(null)
     try {
@@ -265,6 +272,7 @@ function OrderPaymentPanel({
       setError(describeLocalError(cause, '消费券兑换失败，请刷新后重试。'))
     } finally {
       setBusy(null)
+      actionGate?.release('payment')
     }
   }
 
@@ -322,7 +330,7 @@ function OrderPaymentPanel({
           </div>
           <button
             type="button"
-            disabled={busy !== null || !auth.session}
+            disabled={cancellationBusy || busy !== null || !auth.session}
             onClick={() => void completeZero()}
             className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-[14px] font-semibold text-white disabled:opacity-60"
           >
@@ -345,7 +353,7 @@ function OrderPaymentPanel({
           </p>
           <button
             type="button"
-            disabled={busy !== null}
+            disabled={cancellationBusy || busy !== null}
             onClick={() => void refresh()}
             className="mt-2 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#d9b98e] bg-white px-3 text-[11px] font-semibold text-[#8a6132] disabled:opacity-60"
           >
@@ -396,7 +404,7 @@ function OrderPaymentPanel({
               <button
                 type="button"
                 disabled={
-                  busy !== null ||
+                  cancellationBusy || busy !== null ||
                   !auth.session ||
                   action.disabledReason !== null ||
                   waitingForChannel ||
@@ -422,7 +430,7 @@ function OrderPaymentPanel({
               {mockEnabled && display.kind === 'pending' && display.payment?.status === 'pending' ? (
                 <button
                   type="button"
-                  disabled={busy !== null}
+                  disabled={cancellationBusy || busy !== null}
                   onClick={() => void runMockAction('cancel')}
                   className="mt-2 inline-flex min-h-[40px] w-full items-center justify-center rounded-xl border border-slate-200 text-[12px] font-semibold text-slate-600 disabled:opacity-60"
                 >
@@ -449,7 +457,7 @@ function OrderPaymentPanel({
                     <button
                       key={item}
                       type="button"
-                      disabled={busy !== null || (item === 'timeout' && !expired)}
+                      disabled={cancellationBusy || busy !== null || (item === 'timeout' && !expired)}
                       onClick={() => void runMockAction(item)}
                       className="inline-flex min-h-[36px] items-center rounded-full border border-slate-200 bg-white px-2.5 text-[10px] font-semibold text-slate-600 disabled:opacity-40"
                     >
@@ -473,7 +481,7 @@ function OrderPaymentPanel({
         <p role="status" className="mt-3 break-words rounded-xl bg-amber-50 px-3 py-2.5 text-[12px] leading-5 text-amber-800">{notice}</p>
       ) : null}
       {(needsWechatRefresh || waitingForChannel) && display.kind !== 'confirming' && display.kind !== 'completed' ? (
-        <button type="button" disabled={busy !== null} onClick={() => void refresh()}
+        <button type="button" disabled={cancellationBusy || busy !== null} onClick={() => void refresh()}
           className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-1 rounded-xl border border-slate-200 text-[13px] text-slate-700 disabled:opacity-60">
           <RefreshCw size={14} aria-hidden="true" /> 刷新支付状态
         </button>

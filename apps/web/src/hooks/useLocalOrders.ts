@@ -219,9 +219,14 @@ export function useMyLocalOrder({
   authLoading: boolean
 }) {
   const [state, setState] = useState<MyOrderDetailState>({ status: 'loading' })
+  const readVersion = useRef(0)
+  const activeScope = useRef<{ orderId: string | null; sessionKey: string | null } | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
+    const scope = { orderId, sessionKey }
+    activeScope.current = scope
+    readVersion.current += 1
     if (authLoading) {
       setState({ status: 'loading' })
       return
@@ -239,7 +244,9 @@ export function useMyLocalOrder({
     setState({ status: 'loading' })
 
     getMyLocalOrder(orderId, controller.signal)
-      .then((order) => setState({ status: 'ready', order }))
+      .then((order) => {
+        if (!controller.signal.aborted) setState({ status: 'ready', order })
+      })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return
         if (isLocalApiError(cause) && cause.status === 401) {
@@ -254,16 +261,30 @@ export function useMyLocalOrder({
         })
       })
 
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      activeScope.current = null
+      readVersion.current += 1
+    }
   }, [orderId, sessionKey, authLoading, reloadToken])
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), [])
+  const applyOrder = useCallback((order: LocalOrderDetail) => {
+    if (!sessionKey || order.id !== orderId || activeScope.current?.orderId !== orderId ||
+        activeScope.current?.sessionKey !== sessionKey) return
+    readVersion.current += 1
+    setState((current) => current.status === 'ready' && current.order.id === order.id
+      ? { status: 'ready', order }
+      : current)
+  }, [orderId, sessionKey])
   const refreshNow = useCallback(async (signal?: AbortSignal): Promise<LocalOrderDetail | null> => {
-    if (!orderId || !sessionKey) return null
+    if (!orderId || !sessionKey || activeScope.current?.orderId !== orderId ||
+        activeScope.current?.sessionKey !== sessionKey) return null
+    const version = readVersion.current
     const order = await getMyLocalOrder(orderId, signal)
-    if (signal?.aborted) return null
+    if (signal?.aborted || version !== readVersion.current) return null
     setState({ status: 'ready', order })
     return order
   }, [orderId, sessionKey])
-  return { state, reload, refreshNow }
+  return { state, reload, refreshNow, applyOrder }
 }
