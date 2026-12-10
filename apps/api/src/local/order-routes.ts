@@ -29,6 +29,11 @@ import {
   verifyOrder,
 } from './orders.js'
 import { getAdminLocalOrderDetail, withAdminPaymentSection } from './admin-payment-read.js'
+import {
+  cancelResidentOrder,
+  toCancellationResponse,
+  withResidentCancellationAvailability,
+} from './order-cancellation.js'
 import { LocalError, type LocalActor } from './shared.js'
 import { ResidentCommunityError } from '../resident-community/service.js'
 import { completeZeroAmountOrder } from '../payments/order-completion.js'
@@ -231,7 +236,32 @@ export function registerLocalOrderRoutes(
     const orderId = requireParam(c)
     if (orderId instanceof Response) return orderId
     try {
-      return c.json(getMyOrder(db, guard.actor, orderId))
+      return c.json(withResidentCancellationAvailability(
+        db,
+        config,
+        getMyOrder(db, guard.actor, orderId),
+      ))
+    } catch (error) {
+      return failWithLocalError(c, error)
+    }
+  })
+
+  /**
+   * ORD-01. Ownership is the session's resident id; CSRF/Origin come from the
+   * shared guard. The service closes/verifies any live channel intent before it
+   * cancels the order and releases the coupon in one transaction.
+   */
+  app.post(LOCAL_ORDER_ROUTES.myCancel, async (c) => {
+    const guard = requireResident(c)
+    if (guard instanceof Response) return guard
+    const csrfFailure = requireCsrf(c, guard.session)
+    if (csrfFailure) return csrfFailure
+    const orderId = requireParam(c)
+    if (orderId instanceof Response) return orderId
+    try {
+      const result = await cancelResidentOrder(db, config, guard.actor, orderId)
+      c.header('Cache-Control', 'no-store')
+      return c.json(toCancellationResponse(result))
     } catch (error) {
       return failWithLocalError(c, error)
     }

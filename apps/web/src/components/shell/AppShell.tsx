@@ -18,6 +18,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigationType = useNavigationType()
   const keyboardVisible = useKeyboardVisible()
   const isAuthRoute = pathname.replace(/\/+$/, '') === '/login'
+  const isOrderDetail = /^\/me\/orders\/[^/]+\/?$/.test(pathname)
 
   // A new page starts at the top; history traversal keeps the browser's own
   // scroll restoration so back/forward return to the same reading position.
@@ -49,13 +50,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main
           id="main-content"
           tabIndex={-1}
-          className={isAuthRoute ? 'app-shell__main app-shell__main--auth' : 'app-shell__main'}
+          className={isAuthRoute || isOrderDetail ? 'app-shell__main app-shell__main--auth' : 'app-shell__main'}
         >
           {children}
         </main>
       </div>
 
-      {!isAuthRoute ? <BottomTabBar pathname={pathname} /> : null}
+      {!isAuthRoute && !isOrderDetail ? <BottomTabBar pathname={pathname} /> : null}
     </div>
   )
 }

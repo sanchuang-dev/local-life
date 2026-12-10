@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   CheckCircle2,
   LoaderCircle,
@@ -22,6 +23,7 @@ import {
   paymentActionLabel,
 } from './localOrderPayment'
 import { formatLocalPriceCents } from './localOrderLabels'
+import type { OrderActionGate } from './orderActionGate'
 import { invokeWechatCashier, waitForWechatCashier, waitForPaymentRead, withPaymentDeadline } from './wechatCashier'
 
 /**
@@ -30,20 +32,27 @@ import { invokeWechatCashier, waitForWechatCashier, waitForPaymentRead, withPaym
  * facts returned by the API. A channel action only asks the server to confirm;
  * it never writes `paid` in React state.
  */
-export function LocalOrderPaymentPanel(props: { order: LocalOrderDetail; onRefresh: (signal?: AbortSignal) => Promise<LocalOrderDetail | null> }) {
+export function LocalOrderPaymentPanel(props: { order: LocalOrderDetail; onRefresh: (signal?: AbortSignal) => Promise<LocalOrderDetail | null>; actionGate?: OrderActionGate; commerce?: boolean; actionContainer?: HTMLElement | null }) {
   return <OrderPaymentPanel key={props.order.id} {...props} />
 }
 
 function OrderPaymentPanel({
   order,
   onRefresh,
+  actionGate,
+  commerce = false,
+  actionContainer,
 }: {
   order: LocalOrderDetail
   onRefresh: (signal?: AbortSignal) => Promise<LocalOrderDetail | null>
+  actionGate?: OrderActionGate
+  commerce?: boolean
+  actionContainer?: HTMLElement | null
 }) {
   const auth = useResidentAuth()
   const capabilities = usePaymentCapabilities()
   const [busy, setBusy] = useState<MockPaymentAction | 'zero' | 'wechat' | null>(null)
+  const cancellationBusy = actionGate?.active === 'cancel'
   const [error, setError] = useState<string | null>(null)
   const attemptKey = useRef(newIdempotencyKey())
   const wechatAttempt = useRef({ terminalId: '', key: newIdempotencyKey() })
@@ -136,7 +145,7 @@ function OrderPaymentPanel({
   }
 
   const runMockAction = async (action: MockPaymentAction) => {
-    if (busy) return
+    if (busy || (actionGate && !actionGate.acquire('payment'))) return
     setBusy(action)
     setError(null)
     try {
@@ -154,6 +163,7 @@ function OrderPaymentPanel({
       await refresh().catch(() => undefined)
     } finally {
       setBusy(null)
+      actionGate?.release('payment')
     }
   }
 
@@ -161,6 +171,7 @@ function OrderPaymentPanel({
     if (activeWechat.current || busy || waitingForChannel || !orderPayable ||
         order.snapshot.netPayableCents <= 0 || !inWechat || !auth.session ||
         capabilities.state.status !== 'ready' || !capabilities.state.capabilities.wechatJsapiAvailable) return
+    if (actionGate && !actionGate.acquire('payment')) return
     const controller = new AbortController()
     refreshController.current?.abort()
     activeWechat.current = controller
@@ -251,11 +262,12 @@ function OrderPaymentPanel({
     } finally {
       if (activeWechat.current === controller) activeWechat.current = null
       if (!signal.aborted) setBusy(null)
+      actionGate?.release('payment')
     }
   }
 
   const completeZero = async () => {
-    if (busy || !auth.session) return
+    if (busy || !auth.session || (actionGate && !actionGate.acquire('payment'))) return
     setBusy('zero')
     setError(null)
     try {
@@ -265,6 +277,7 @@ function OrderPaymentPanel({
       setError(describeLocalError(cause, '消费券兑换失败，请刷新后重试。'))
     } finally {
       setBusy(null)
+      actionGate?.release('payment')
     }
   }
 
@@ -275,14 +288,15 @@ function OrderPaymentPanel({
   const mockEnabled = cap?.mockAvailable === true
   const wechatUnavailable = cap !== null && !cap.mockAvailable && !cap.wechatJsapiAvailable
   const wechatEnabled = cap?.wechatJsapiAvailable === true && !mockEnabled
+  const paymentButton = (button: ReactNode) => commerce && actionContainer ? createPortal(button, actionContainer) : button
 
   return (
     <section
-      className="mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm"
+      className={commerce ? "mt-2 rounded-xl px-2 py-1" : "mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm"}
       aria-labelledby="local-payment-heading"
       aria-busy={busy !== null}
     >
-      <div className="flex items-start justify-between gap-2">
+      <div className={commerce ? "sr-only" : "flex items-start justify-between gap-2"}>
         <div className="min-w-0">
           <h2 id="local-payment-heading" className="text-[15px] font-semibold text-slate-800">
             订单支付
@@ -293,7 +307,7 @@ function OrderPaymentPanel({
         </span>
       </div>
 
-      {display.kind === 'completed' ? (
+      {display.kind === 'completed' && !commerce ? (
         <div className="mt-3 rounded-xl border border-teal-200 bg-[#eef7f2] px-3.5 py-3">
           <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[#225c4c]">
             <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
@@ -307,7 +321,7 @@ function OrderPaymentPanel({
 
       {display.kind === 'zero' ? (
         <div className="mt-3">
-          <div className="rounded-xl bg-[#f4f8f6] px-3.5 py-3 text-[12px] leading-5 text-slate-600">
+          <div className={commerce ? "sr-only" : "rounded-xl bg-[#f4f8f6] px-3.5 py-3 text-[12px] leading-5 text-slate-600"}>
             <p className="flex items-center gap-1.5 font-semibold text-slate-700">
               <Ticket size={14} className="shrink-0 text-teal-700" aria-hidden="true" />
               {order.snapshot.couponDiscountCents > 0 ? '全额消费券抵扣' : '零元订单'}
@@ -320,11 +334,11 @@ function OrderPaymentPanel({
               · 实际支付 {formatLocalPriceCents(0)}
             </p>
           </div>
-          <button
+          {paymentButton(<button
             type="button"
-            disabled={busy !== null || !auth.session}
+            disabled={cancellationBusy || busy !== null || !auth.session}
             onClick={() => void completeZero()}
-            className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-[14px] font-semibold text-white disabled:opacity-60"
+            className={commerce ? "flex min-h-[44px] items-center justify-center gap-1 rounded-full bg-[#116d63] px-4 text-[14px] font-semibold text-white disabled:opacity-60" : "mt-3 flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-[14px] font-semibold text-white disabled:opacity-60"}
           >
             {busy === 'zero' ? (
               <>
@@ -334,7 +348,7 @@ function OrderPaymentPanel({
             ) : (
               order.snapshot.couponDiscountCents > 0 ? '使用消费券完成兑换' : '确认完成零元订单'
             )}
-          </button>
+          </button>)}
         </div>
       ) : null}
 
@@ -345,7 +359,7 @@ function OrderPaymentPanel({
           </p>
           <button
             type="button"
-            disabled={busy !== null}
+            disabled={cancellationBusy || busy !== null}
             onClick={() => void refresh()}
             className="mt-2 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#d9b98e] bg-white px-3 text-[11px] font-semibold text-[#8a6132] disabled:opacity-60"
           >
@@ -357,7 +371,7 @@ function OrderPaymentPanel({
 
       {display.kind === 'pending' || display.kind === 'failed' || display.kind === 'closed' ? (
         <div className="mt-3">
-          <div className="rounded-xl bg-[#f4f8f6] px-3.5 py-3">
+          <div className={commerce ? "sr-only" : "rounded-xl bg-[#f4f8f6] px-3.5 py-3"}>
             <p className="text-[12px] font-semibold text-slate-700">
               实际应付 {formatLocalPriceCents(order.snapshot.netPayableCents)}
             </p>
@@ -393,17 +407,17 @@ function OrderPaymentPanel({
             </p>
           ) : (
             <>
-              <button
+              {paymentButton(<button
                 type="button"
                 disabled={
-                  busy !== null ||
+                  cancellationBusy || busy !== null ||
                   !auth.session ||
                   action.disabledReason !== null ||
                   waitingForChannel ||
                   (!mockEnabled && !wechatEnabled)
                 }
                 onClick={() => void (wechatEnabled ? runWechatPayment() : runMockAction('succeed'))}
-                className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-[14px] font-semibold text-white disabled:opacity-60"
+                className={commerce ? "flex min-h-[44px] items-center justify-center gap-1 rounded-full bg-[#116d63] px-4 text-[14px] font-semibold text-white disabled:opacity-60" : "mt-3 flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 text-[14px] font-semibold text-white disabled:opacity-60"}
               >
                 {busy === 'succeed' || busy === 'wechat' ? (
                   <>
@@ -413,7 +427,7 @@ function OrderPaymentPanel({
                 ) : (
                   action.label
                 )}
-              </button>
+              </button>)}
               {action.disabledReason ? (
                 <p className="mt-1.5 text-[10px] leading-4 text-[#a96b2f]">
                   {action.disabledReason}
@@ -422,7 +436,7 @@ function OrderPaymentPanel({
               {mockEnabled && display.kind === 'pending' && display.payment?.status === 'pending' ? (
                 <button
                   type="button"
-                  disabled={busy !== null}
+                  disabled={cancellationBusy || busy !== null}
                   onClick={() => void runMockAction('cancel')}
                   className="mt-2 inline-flex min-h-[40px] w-full items-center justify-center rounded-xl border border-slate-200 text-[12px] font-semibold text-slate-600 disabled:opacity-60"
                 >
@@ -449,7 +463,7 @@ function OrderPaymentPanel({
                     <button
                       key={item}
                       type="button"
-                      disabled={busy !== null || (item === 'timeout' && !expired)}
+                      disabled={cancellationBusy || busy !== null || (item === 'timeout' && !expired)}
                       onClick={() => void runMockAction(item)}
                       className="inline-flex min-h-[36px] items-center rounded-full border border-slate-200 bg-white px-2.5 text-[10px] font-semibold text-slate-600 disabled:opacity-40"
                     >
@@ -473,7 +487,7 @@ function OrderPaymentPanel({
         <p role="status" className="mt-3 break-words rounded-xl bg-amber-50 px-3 py-2.5 text-[12px] leading-5 text-amber-800">{notice}</p>
       ) : null}
       {(needsWechatRefresh || waitingForChannel) && display.kind !== 'confirming' && display.kind !== 'completed' ? (
-        <button type="button" disabled={busy !== null} onClick={() => void refresh()}
+        <button type="button" disabled={cancellationBusy || busy !== null} onClick={() => void refresh()}
           className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-1 rounded-xl border border-slate-200 text-[13px] text-slate-700 disabled:opacity-60">
           <RefreshCw size={14} aria-hidden="true" /> 刷新支付状态
         </button>
