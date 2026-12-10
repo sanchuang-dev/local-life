@@ -46,6 +46,20 @@ test('pending, failed and closed payments keep distinct labels', () => {
   )
 })
 
+test('a cancelled or rejected order keeps its own label after the intent is closed', () => {
+  const cancelled = localOrderPaymentDisplay(summary({
+    status: 'cancelled',
+    payment: { status: 'failed', failureMessage: '居民主动取消' },
+  }))
+  assert.equal(cancelled.kind, 'manual')
+  assert.equal(cancelled.label, '已取消')
+  const rejected = localOrderPaymentDisplay(summary({
+    status: 'rejected',
+    payment: { status: 'closed' },
+  }))
+  assert.equal(rejected.label, '未通过')
+})
+
 test('an unpaid zero-amount order asks for coupon redemption, not a channel payment', () => {
   const display = localOrderPaymentDisplay(
     summary({ status: 'processing', snapshot: { netPayableCents: 0, couponDiscountCents: 2980 } }),

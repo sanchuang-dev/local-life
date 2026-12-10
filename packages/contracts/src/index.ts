@@ -1697,6 +1697,13 @@ export const LOCAL_ORDER_ROUTES = {
    */
   myZeroAmountCompletion: '/local-orders/:localOrderId/zero-amount-completion',
   /**
+   * Resident: cancel an order the server still considers unfinished (ORD-01).
+   * Ownership comes from the session; the server first settles any live payment
+   * intent through the trusted channel close/query path before it releases the
+   * order and its reserved coupon. Repeating the request is idempotent.
+   */
+  myCancel: '/local-orders/:localOrderId/cancel',
+  /**
    * Staff surface (all three roles, community-scoped). It exists separately from
    * `/admin/*` because `/admin/*` rejects grid workers by convention, while the
    * grid worker must be able to process orders for their assigned communities.
@@ -1865,7 +1872,9 @@ export const LOCAL_ORDER_STATUS_TRANSITIONS: Record<
 > = {
   registered: ['processing', 'cancelled', 'rejected', 'online_completed'],
   processing: ['pending_review', 'cancelled', 'rejected', 'online_completed'],
-  pending_review: ['verified', 'rejected', 'online_completed'],
+  // ORD-01: a resident may withdraw an order that is still awaiting the manual
+  // review call; the state machine offers the same transition to staff.
+  pending_review: ['verified', 'cancelled', 'rejected', 'online_completed'],
   verified: [],
   online_completed: [],
   cancelled: [],
@@ -2135,6 +2144,13 @@ export const localOrderDetailSchema = localOrderSummarySchema
     /** Staff-only read projection of the server's manual payment boundary. */
     manualPaymentAllowed: z.boolean().optional(),
     /**
+     * ORD-01 resident read projection. True only for the owner when the order is
+     * still cancellable and every live payment intent (if any) belongs to a
+     * configured channel the server can close and verify. The cancel endpoint
+     * re-evaluates the same facts and never trusts this flag.
+     */
+    cancellationAllowed: z.boolean().optional(),
+    /**
      * Resident-supplied contact facts for the phone-verification workflow.
      * The list intentionally carries no phone; only this scoped detail payload
      * exposes the verified phone/address, and only to its owner or authorized staff.
@@ -2186,6 +2202,21 @@ export const localOrderDetailSchema = localOrderSummarySchema
     }
   })
 export type LocalOrderDetail = z.infer<typeof localOrderDetailSchema>
+
+/**
+ * ORD-01 resident cancellation result.
+ *
+ * `alreadyCancelled` only reports that the order was already in the terminal
+ * `cancelled` state when this request arrived (a retry, a staff cancellation, or
+ * a lost response). Both outcomes are a success: the order is cancelled and no
+ * second status change, coupon release or cash fact was written.
+ */
+export const localOrderCancelResponseSchema = z.strictObject({
+  cancelled: z.literal(true),
+  alreadyCancelled: z.boolean(),
+  order: localOrderDetailSchema,
+})
+export type LocalOrderCancelResponse = z.infer<typeof localOrderCancelResponseSchema>
 
 /* -------------------------------------------------------------------------- */
 /* R2 parked-outbox visibility and controlled recovery                        */
