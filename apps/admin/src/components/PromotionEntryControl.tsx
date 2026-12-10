@@ -5,10 +5,10 @@ import type { PromotionEntry } from '@sanchuang-dev/local-life-contracts'
 import { getPromotionEntry } from '../services/promotion-entry'
 
 const labels: Record<PromotionEntry['environment'], string> = {
-  production: '正式推广码',
-  mvp: 'MVP 验收码 · 不用于正式推广',
-  local: '本地测试码 · 仅开发机可访问',
-  other: '非正式环境 · 不用于正式推广',
+  production: '正式',
+  mvp: 'MVP 验收',
+  local: '本地测试',
+  other: '非正式环境',
 }
 
 export function PromotionEntryControl() {
@@ -78,7 +78,7 @@ export function PromotionEntryControl() {
       <div style={{ textAlign: 'center', padding: '16px 0 8px' }}>
         {error ? <Space orientation="vertical"><Typography.Text type="danger" role="alert">{error}</Typography.Text><Button onClick={() => setAttempt(n => n + 1)}>重试</Button></Space>
           : !entry ? <Spin /> : <Space orientation="vertical" size={14} style={{ width: '100%' }}>
-            <Typography.Text strong type={entry.environment === 'production' ? undefined : 'warning'}>{labels[entry.environment]}</Typography.Text>
+            {entry.environment !== 'production' && <Typography.Text type="warning">{labels[entry.environment]}</Typography.Text>}
             <div ref={qr} style={{ display: 'flex', justifyContent: 'center' }}>
               <QRCode type="svg" value={entry.url} size={224} marginSize={4} color="#000000" bgColor="#ffffff" bordered={false} errorLevel="M" aria-label="平台推广二维码图片" />
             </div>

@@ -14,7 +14,7 @@ it('loads on demand, shows the local warning and copies exactly the QR target',a
   expect(getPromotionEntry).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button',{name:'推广二维码'}))
   expect(await screen.findByText(url)).toBeTruthy()
-  expect(screen.getByText('本地测试码 · 仅开发机可访问')).toBeTruthy()
+  expect(screen.getByText('本地测试')).toBeTruthy()
   expect(screen.getByRole('img', {name:'平台推广二维码图片'}).tagName.toLowerCase()).toBe('svg')
   expect(screen.getByRole('button',{name:'下载二维码'})).toBeTruthy()
   fireEvent.click(screen.getByRole('button',{name:'复制地址'}))
