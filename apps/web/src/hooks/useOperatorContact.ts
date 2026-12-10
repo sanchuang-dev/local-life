@@ -30,10 +30,12 @@ export function useOperatorContact({
 }) {
   const [state, setState] = useState<OperatorContactState>({ status: 'idle' })
   const [reloadToken, setReloadToken] = useState(0)
+  const [scopeKey, setScopeKey] = useState<string | null>(null)
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), [])
 
   useEffect(() => {
+    setScopeKey(sessionKey)
     if (!enabled) {
       setState({ status: 'hidden' })
       return
@@ -75,5 +77,10 @@ export function useOperatorContact({
     }
   }, [enabled, sessionKey, authLoading, reloadToken])
 
-  return { state, reload }
+  const visibleState: OperatorContactState = !enabled || !sessionKey
+    ? { status: 'hidden' }
+    : authLoading || scopeKey !== sessionKey
+      ? { status: 'loading' }
+      : state
+  return { state: visibleState, reload }
 }

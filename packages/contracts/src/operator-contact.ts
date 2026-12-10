@@ -1,6 +1,18 @@
 import { z } from 'zod'
 
-import { remoteHttpImageUrlSchema } from './media.js'
+export const OPERATOR_CONTACT_IMAGE_MAX_BYTES = 512 * 1024
+export const OPERATOR_CONTACT_IMAGE_MAX_LENGTH = 4 * Math.ceil(OPERATOR_CONTACT_IMAGE_MAX_BYTES / 3) + 23
+
+// Only bounded raster data URLs from the upload control; never arbitrary external URLs or SVG.
+export const operatorContactImageSchema = z.string().max(OPERATOR_CONTACT_IMAGE_MAX_LENGTH).refine((value) => {
+  const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value)
+  if (!match) return false
+  const [, type, content] = match
+  if (!content || content.length % 4 !== 0) return false
+  const length = content.length / 4 * 3 - (content.endsWith('==') ? 2 : content.endsWith('=') ? 1 : 0)
+  return length > 0 && length <= OPERATOR_CONTACT_IMAGE_MAX_BYTES &&
+    (type === 'png' ? content.startsWith('iVBORw0KGgo') : content.startsWith('/9j/'))
+}, 'invalid or oversized PNG/JPEG image')
 
 /**
  * Community operator Enterprise WeChat QR entry (#344 LL-OPS-003).
@@ -25,7 +37,10 @@ export const COMMUNITY_OPERATOR_CONTACT_ROUTES = {
   adminEnabled: '/admin/communities/:communityId/operator-contact/enabled',
   /** Resident read derived from the caller's confirmed permanent community. */
   resident: '/resident-community/operator-contact',
+  residentImage: '/resident-community/operator-contact/image',
 } as const
+
+export const OPERATOR_CONTACT_RESIDENT_IMAGE_URL = `/api${COMMUNITY_OPERATOR_CONTACT_ROUTES.residentImage}` as const
 
 export const communityOperatorContactSchema = z.strictObject({
   staffAccountId: z.string().uuid(),
@@ -37,7 +52,7 @@ export const communityOperatorContactSchema = z.strictObject({
   enabled: z.boolean(),
   /** The contact can actually be shown to residents right now. */
   available: z.boolean(),
-  /** Lenient read: an invalid stored URL must remain repairable by an admin. */
+  /** Lenient admin read: an invalid stored image remains repairable. */
   qrImageUrl: z.string().min(1),
   updatedAt: isoTimestamp,
 })
@@ -53,7 +68,7 @@ export type CommunityOperatorContactAdminResponse = z.infer<
 
 export const saveCommunityOperatorContactRequestSchema = z.strictObject({
   staffAccountId: z.string().uuid(),
-  qrImageUrl: remoteHttpImageUrlSchema,
+  qrImageUrl: operatorContactImageSchema,
 })
 export type SaveCommunityOperatorContactRequest = z.infer<
   typeof saveCommunityOperatorContactRequestSchema
@@ -81,7 +96,7 @@ export const residentOperatorContactResponseSchema = z.discriminatedUnion('avail
       name: z.string().min(1),
     }),
     operatorDisplayName: z.string().nullable(),
-    qrImageUrl: remoteHttpImageUrlSchema,
+    qrImageUrl: z.literal(OPERATOR_CONTACT_RESIDENT_IMAGE_URL),
   }),
   z.strictObject({
     available: z.literal(false),

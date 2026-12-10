@@ -19,7 +19,7 @@ import {
   confirmResidentCommunity,
   getResidentCommunityStatus,
 } from './service.js'
-import { getResidentOperatorContact } from '../communities/operator-contact.js'
+import { getResidentOperatorContact, getResidentOperatorContactImage } from '../communities/operator-contact.js'
 
 export interface ResidentCommunityRouteDeps {
   db: AppDatabase
@@ -87,6 +87,19 @@ export function registerResidentCommunityRoutes(
     if (session instanceof Response) return session
     c.header('Cache-Control', 'no-store')
     return c.json(getResidentOperatorContact(db, session.userId))
+  })
+
+  app.get(COMMUNITY_OPERATOR_CONTACT_ROUTES.residentImage, (c) => {
+    c.header('Cache-Control', 'private, no-store')
+    const session = requireSession(c)
+    if (session instanceof Response) return session
+    const image = getResidentOperatorContactImage(db, session.userId)
+    if (!image) return fail(c, 404, API_ERROR_CODES.notFound, '二维码不可用')
+    return new Response(new Uint8Array(image.bytes), { headers: {
+      'Content-Type': image.mime,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    } })
   })
 
   app.post(RESIDENT_COMMUNITY_ROUTES.confirm, async (c) => {

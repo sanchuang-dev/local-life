@@ -40,6 +40,9 @@ import type { AppBindings } from '../src/http.js'
  */
 
 const migrations = fileURLToPath(new URL('../db/migrations', import.meta.url))
+const QR_A = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPzQAAAAASUVORK5CYII='
+const QR_B = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+const IMAGE_URL = '/api/resident-community/operator-contact/image'
 const ADMIN_PASSWORD = 'Admin-Password-123!'
 const OPERATOR_PASSWORD = 'Operator-Password-123!'
 const WEB_ORIGIN = 'http://localhost:5173'
@@ -290,7 +293,7 @@ test('admin configures, replaces and disables one QR; only the bound community s
     assert.deepEqual(await residentContact(f, residentB), { available: false })
 
     const first = await readContact(await saveContact(
-      f, f.communityA, operatorA, 'https://cdn.example.com/wechat/operator-a.png',
+      f, f.communityA, operatorA, QR_A,
     ))
     assert.equal(first.contact?.staffAccountId, operatorA)
     assert.equal(first.contact?.available, true)
@@ -298,7 +301,14 @@ test('admin configures, replaces and disables one QR; only the bound community s
 
     const seenA = await residentContact(f, residentA)
     assert.ok(seenA.available)
-    assert.equal(seenA.qrImageUrl, 'https://cdn.example.com/wechat/operator-a.png')
+    assert.equal(seenA.qrImageUrl, IMAGE_URL)
+    const imageA = await api(f.app, 'GET', COMMUNITY_OPERATOR_CONTACT_ROUTES.residentImage, { session: residentA })
+    assert.equal(imageA.status, 200)
+    assert.equal(imageA.headers.get('content-type'), 'image/png')
+    assert.equal(imageA.headers.get('cache-control'), 'private, no-store')
+    assert.equal(Buffer.from(await imageA.arrayBuffer()).toString('base64'), QR_A.split(',')[1])
+    assert.equal((await api(f.app, 'GET', COMMUNITY_OPERATOR_CONTACT_ROUTES.residentImage, { session: residentB })).status, 404)
+    assert.equal((await f.app.request(COMMUNITY_OPERATOR_CONTACT_ROUTES.residentImage)).status, 401)
     assert.equal(seenA.community.id, f.communityA)
     // A client-supplied community id is ignored: the binding remains the source.
     const queried = await api(
@@ -324,12 +334,14 @@ test('admin configures, replaces and disables one QR; only the bound community s
     )
 
     const replaced = await readContact(await saveContact(
-      f, f.communityA, operatorB, 'https://cdn.example.com/wechat/operator-b.png',
+      f, f.communityA, operatorB, QR_B,
     ))
     assert.equal(replaced.contact?.staffAccountId, operatorB)
     const seenAfterReplace = await residentContact(f, residentA)
     assert.ok(seenAfterReplace.available)
-    assert.equal(seenAfterReplace.qrImageUrl, 'https://cdn.example.com/wechat/operator-b.png')
+    assert.equal(seenAfterReplace.qrImageUrl, IMAGE_URL)
+    const imageB = await api(f.app, 'GET', COMMUNITY_OPERATOR_CONTACT_ROUTES.residentImage, { session: residentA })
+    assert.equal(Buffer.from(await imageB.arrayBuffer()).toString('base64'), QR_B.split(',')[1])
     // Replacement updates the single row instead of creating a second default.
     const rows = f.db.select().from(communityOperatorContacts)
       .where(eq(communityOperatorContacts.communityId, f.communityA)).all()
@@ -340,6 +352,7 @@ test('admin configures, replaces and disables one QR; only the bound community s
     }))
     assert.equal(disabled.contact?.enabled, false)
     assert.deepEqual(await residentContact(f, residentA), { available: false })
+    assert.equal((await api(f.app, 'GET', COMMUNITY_OPERATOR_CONTACT_ROUTES.residentImage, { session: residentA })).status, 404)
     // The admin keeps the stored configuration so it can be re-enabled.
     assert.equal(disabled.contact?.staffAccountId, operatorB)
 
@@ -399,30 +412,34 @@ test('permissions, role/scope validation and image URL boundary are enforced', a
       session: operatorSession,
       body: {
         staffAccountId: operatorA,
-        qrImageUrl: 'https://cdn.example.com/wechat/a.png',
+        qrImageUrl: QR_A,
       },
     })
     assert.equal(forbiddenWrite.status, 403)
     assert.equal(f.db.select().from(communityOperatorContacts).all().length, 0)
 
     const noCsrf = await saveContact(
-      f, f.communityA, operatorA, 'https://cdn.example.com/wechat/a.png', { csrf: false },
+      f, f.communityA, operatorA, QR_A, { csrf: false },
     )
     assert.equal(noCsrf.status, 403)
 
     const unknownCommunity = await saveContact(
-      f, randomUUID(), operatorA, 'https://cdn.example.com/wechat/a.png',
+      f, randomUUID(), operatorA, QR_A,
     )
     assert.equal(unknownCommunity.status, 404)
 
     const unknownStaff = await saveContact(
-      f, f.communityA, randomUUID(), 'https://cdn.example.com/wechat/a.png',
+      f, f.communityA, randomUUID(), QR_A,
     )
     assert.equal(unknownStaff.status, 404)
 
     for (const url of [
       'javascript:alert(1)',
       'data:image/png;base64,AAAA',
+      'data:image/svg+xml;base64,PHN2Zz4=',
+      'data:image/png;base64,iVBORw0KGgoAAAAA',
+      'https://cdn.example.com/qr.png',
+      `data:image/png;base64,${'iVBORw0KGgoA'.repeat(60000)}`,
       `https://cdn.example.com/${'x'.repeat(2050)}`,
     ]) {
       const invalidUrl = await saveContact(f, f.communityA, operatorA, url)
@@ -431,13 +448,13 @@ test('permissions, role/scope validation and image URL boundary are enforced', a
     }
 
     const gridAsContact = await saveContact(
-      f, f.communityA, gridId, 'https://cdn.example.com/wechat/grid.png',
+      f, f.communityA, gridId, QR_A,
     )
     assert.equal(gridAsContact.status, 400)
 
     const operatorNotScoped = await api(f.app, 'PUT', contactPath(f.communityB), {
       session: f.admin,
-      body: { staffAccountId: operatorA, qrImageUrl: 'https://cdn.example.com/wechat/a.png' },
+      body: { staffAccountId: operatorA, qrImageUrl: QR_A },
     })
     assert.equal(operatorNotScoped.status, 409)
     assert.equal((await errorEnvelope(operatorNotScoped)).error.code, API_ERROR_CODES.conflict)
@@ -445,7 +462,7 @@ test('permissions, role/scope validation and image URL boundary are enforced', a
     f.db.update(staffAccounts).set({ status: 'disabled' })
       .where(eq(staffAccounts.id, operatorA)).run()
     const disabledOperator = await saveContact(
-      f, f.communityA, operatorA, 'https://cdn.example.com/wechat/a.png',
+      f, f.communityA, operatorA, QR_A,
     )
     assert.equal(disabledOperator.status, 409)
 
@@ -473,7 +490,7 @@ test('removing the operator scope or disabling the account hides the resident en
     })
     const resident = await residentSession(f.app, '居民甲')
     await bindResident(f, resident, f.communityA)
-    await saveContact(f, f.communityA, operatorA, 'https://cdn.example.com/wechat/a.png')
+    await saveContact(f, f.communityA, operatorA, QR_A)
     assert.equal((await residentContact(f, resident)).available, true)
 
     const removed = await api(
@@ -482,6 +499,7 @@ test('removing the operator scope or disabling the account hides the resident en
     )
     assert.equal(removed.status, 204)
     assert.deepEqual(await residentContact(f, resident), { available: false })
+    assert.equal((await api(f.app, 'GET', COMMUNITY_OPERATOR_CONTACT_ROUTES.residentImage, { session: resident })).status, 404)
     const afterRevoke = await readContact(await api(f.app, 'GET', contactPath(f.communityA), {
       session: f.admin,
     }))
@@ -498,6 +516,7 @@ test('removing the operator scope or disabling the account hides the resident en
     f.db.update(staffAccounts).set({ status: 'disabled' })
       .where(eq(staffAccounts.id, operatorA)).run()
     assert.deepEqual(await residentContact(f, resident), { available: false })
+    assert.equal((await api(f.app, 'GET', COMMUNITY_OPERATOR_CONTACT_ROUTES.residentImage, { session: resident })).status, 404)
     const afterDisable = await readContact(await api(f.app, 'GET', contactPath(f.communityA), {
       session: f.admin,
     }))

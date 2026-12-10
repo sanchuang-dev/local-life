@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { QrCode } from 'lucide-react'
+import { ChevronDown, MessageCircle } from 'lucide-react'
 import type { OperatorContactState } from '../../hooks/useOperatorContact'
 
 type OperatorContactCardProps = {
@@ -7,82 +7,50 @@ type OperatorContactCardProps = {
   onReload: () => void
 }
 
-/**
- * Resident-facing Enterprise WeChat add-contact entry (#344).
- *
- * This is deliberately a personal add-contact QR, never a group QR or a
- * promotion QR (#345). An unconfigured/disabled/revoked entry is not rendered at
- * all; a failed image load is reported instead of showing a broken image or
- * implying that scanning would work.
- */
-export function OperatorContactCard({ state, onReload }: OperatorContactCardProps) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+type Contact = Extract<OperatorContactState, { status: 'ready' }>['data']
 
-  if (state.status === 'idle' || state.status === 'loading' || state.status === 'hidden') {
-    return null
-  }
-
-  if (state.status === 'error') {
-    return (
-      <section className="mt-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm" role="status">
-        <p className="text-[13px] leading-5 text-slate-500">{state.message}</p>
-        <button
-          type="button"
-          onClick={onReload}
-          className="mt-2 min-h-[44px] text-[13px] font-semibold text-[#116d63] underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#116d63]"
-        >
-          重新读取
-        </button>
-      </section>
-    )
-  }
-
-  const { community, operatorDisplayName, qrImageUrl } = state.data
-  const failed = failedUrl === qrImageUrl
-
+function ContactEntry({ data }: { data: Contact }) {
+  const [open, setOpen] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const { community, operatorDisplayName, qrImageUrl } = data
   return (
-    <section
-      aria-labelledby="operator-contact-heading"
-      className="mt-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm"
-    >
-      <div className="flex items-center gap-2">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#e8f6f0] text-[#116d63]" aria-hidden="true">
-          <QrCode size={19} />
+    <section className="mt-3 rounded-2xl border border-slate-100 bg-white px-4 shadow-sm">
+      <button type="button" aria-expanded={open} aria-controls="operator-contact-qr"
+        onClick={() => { setOpen(!open); setFailed(false) }}
+        className="flex min-h-[56px] w-full items-center gap-3 py-2 text-left">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#e8f6f0] text-[#116d63]">
+          <MessageCircle size={19} aria-hidden="true" />
         </span>
-        <div className="min-w-0">
-          <h2 id="operator-contact-heading" className="text-[15px] font-semibold text-slate-900">
-            联系社区运营人员
-          </h2>
-          <p className="mt-0.5 text-[12px] leading-5 text-slate-400">
-            {community.name}
-            {operatorDisplayName ? ` · ${operatorDisplayName}` : ''}
-          </p>
-        </div>
-      </div>
-
-      {failed ? (
-        <p className="mt-3 rounded-xl border border-[#f0d5bd] bg-[#fff7f0] p-3 text-[12px] leading-5 text-[#7a4a2c]" role="status">
-          二维码图片暂时无法加载，请稍后刷新页面重试。
-        </p>
-      ) : (
-        <div className="mx-auto mt-3 w-full max-w-[220px] overflow-hidden rounded-xl border border-slate-100 bg-white p-2">
-          <img
-            src={qrImageUrl}
-            alt={`${community.name}运营人员企业微信二维码`}
-            className="aspect-square w-full object-contain"
-            loading="lazy"
-            decoding="async"
-            onError={() => setFailedUrl(qrImageUrl)}
-          />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold text-slate-900">联系社区工作人员</span>
+          {operatorDisplayName && <span className="block truncate text-[12px] text-slate-500">{operatorDisplayName}</span>}
+        </span>
+        <ChevronDown size={17} aria-hidden="true" className={open ? 'shrink-0 rotate-180 text-slate-400' : 'shrink-0 text-slate-400'} />
+      </button>
+      {open && (
+        <div id="operator-contact-qr" className="border-t border-slate-100 pb-4 pt-3">
+          {failed ? (
+            <p role="status" className="rounded-xl bg-slate-50 p-3 text-[13px] text-slate-500">二维码暂时无法加载，请稍后重试。</p>
+          ) : (
+            <div className="mx-auto w-full max-w-[240px] rounded-xl bg-white p-2">
+              <img src={qrImageUrl} alt={community.name + '工作人员企业微信二维码'}
+                className="aspect-square w-full object-contain" onError={() => setFailed(true)} />
+            </div>
+          )}
+          {!failed && <p className="mt-2 text-center text-[13px] text-slate-500">在微信中长按识别二维码，添加工作人员</p>}
         </div>
       )}
-
-      <p className="mt-3 text-center text-[12px] leading-5 text-slate-500">
-        使用企业微信扫码添加社区运营人员
-      </p>
-      <p className="mt-1 text-center text-[11px] leading-4 text-slate-400">
-        这是个人联系入口，不是微信群二维码。
-      </p>
     </section>
   )
+}
+
+export function OperatorContactCard({ state, onReload }: OperatorContactCardProps) {
+  if (state.status === 'idle' || state.status === 'loading' || state.status === 'hidden') return null
+  if (state.status === 'error') return (
+    <section className="mt-3 rounded-2xl border border-slate-100 bg-white p-4" role="status">
+      <p className="text-[13px] text-slate-500">暂时无法获取社区联系方式。</p>
+      <button type="button" onClick={onReload} className="min-h-[44px] text-[13px] font-semibold text-[#116d63]">重试</button>
+    </section>
+  )
+  return <ContactEntry key={state.data.community.id} data={state.data} />
 }

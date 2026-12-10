@@ -4,7 +4,8 @@ import { and, eq } from 'drizzle-orm'
 import {
   API_ERROR_CODES,
   communityOperatorContactAdminResponseSchema,
-  remoteHttpImageUrlSchema,
+  operatorContactImageSchema,
+  OPERATOR_CONTACT_RESIDENT_IMAGE_URL,
   residentOperatorContactResponseSchema,
   type ApiErrorCode,
   type CommunityOperatorContactAdminResponse,
@@ -95,8 +96,51 @@ function hasOperatorScope(
  * a revoked operator or disabled account can be repaired instead of silently
  * disappearing. `available` is derived on every read.
  */
+// Decode only the dedicated bounded image contract. The browser previews it, but
+// the server independently checks the claimed type, canonical base64 and raster markers.
+function decodeQrImage(value: string): { bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' } | null {
+  if (!operatorContactImageSchema.safeParse(value).success) return null
+  const comma = value.indexOf(',')
+  const mime = value.startsWith('data:image/png;') ? 'image/png' : 'image/jpeg'
+  const encoded = value.slice(comma + 1)
+  const bytes = Buffer.from(encoded, 'base64')
+  if (bytes.toString('base64') !== encoded) return null
+  if (mime === 'image/png') {
+    if (bytes.length < 45 || bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' ||
+      bytes.readUInt32BE(8) !== 13 || bytes.subarray(12, 16).toString('ascii') !== 'IHDR' ||
+      bytes.subarray(-12).toString('hex') !== '0000000049454e44ae426082') return null
+    const width = bytes.readUInt32BE(16)
+    const height = bytes.readUInt32BE(20)
+    if (!width || !height || width > 4096 || height > 4096) return null
+  } else {
+    if (bytes.length < 16 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff ||
+        bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) return null
+    // Locate a start-of-frame marker before scan data, reject oversized rasters.
+    let offset = 2
+    let validFrame = false
+    while (offset + 4 <= bytes.length && bytes[offset] === 0xff) {
+      while (offset < bytes.length && bytes[offset] === 0xff) offset += 1
+      const marker = bytes[offset++]
+      if (marker === undefined || marker === 0xda || marker === 0xd9) break
+      if (offset + 2 > bytes.length) return null
+      const size = bytes.readUInt16BE(offset)
+      if (size < 2 || offset + size > bytes.length) return null
+      if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(marker)) {
+        if (size < 8) return null
+        const height = bytes.readUInt16BE(offset + 3)
+        const width = bytes.readUInt16BE(offset + 5)
+        validFrame = width > 0 && height > 0 && width <= 4096 && height <= 4096
+        break
+      }
+      offset += size
+    }
+    if (!validFrame) return null
+  }
+  return { bytes: Uint8Array.from(bytes), mime }
+}
+
 function toContact(row: ContactRow, operatorAuthorized: boolean): CommunityOperatorContact {
-  const imageUrlValid = remoteHttpImageUrlSchema.safeParse(row.qrImageUrl).success
+  const imageUrlValid = decodeQrImage(row.qrImageUrl) !== null
   return {
     staffAccountId: row.staffAccountId,
     staffDisplayName: row.staffDisplayName,
@@ -144,6 +188,9 @@ export function saveCommunityOperatorContact(
   input: SaveCommunityOperatorContactInput,
 ): CommunityOperatorContactAdminResponse {
   const { communityId, staffAccountId, qrImageUrl, actorUserId } = input
+  if (!decodeQrImage(qrImageUrl)) {
+    throw new CommunityOperatorContactError(400, API_ERROR_CODES.invalidRequest, '请选择有效的 PNG/JPEG 二维码图片（不超过 512 KB）')
+  }
 
   db.transaction((tx) => {
     const community = tx.select({ id: communities.id }).from(communities)
@@ -278,10 +325,7 @@ export function setCommunityOperatorContactEnabled(
  * that makes the saved entry unusable (disabled, account disabled, scope revoked,
  * invalid URL) is reported as `available: false` rather than an expired entry.
  */
-export function getResidentOperatorContact(
-  db: AppDatabase,
-  userId: string,
-): ResidentOperatorContactResponse {
+function readResidentContact(db: AppDatabase, userId: string) {
   const binding = db.select({ communityId: residentCommunityBindings.communityId })
     .from(residentCommunityBindings)
     .where(and(
@@ -289,17 +333,28 @@ export function getResidentOperatorContact(
       eq(residentCommunityBindings.status, 'confirmed'),
     ))
     .get()
-  if (!binding) return { available: false }
+  if (!binding) return null
 
   const row = readContactRow(db, binding.communityId)
-  if (!row) return { available: false }
+  if (!row) return null
   const contact = toContact(row, hasOperatorScope(db, row.staffAccountId, binding.communityId))
-  if (!contact.available) return { available: false }
+  if (!contact.available) return null
+  return { row, contact }
+}
 
+export function getResidentOperatorContact(db: AppDatabase, userId: string): ResidentOperatorContactResponse {
+  const result = readResidentContact(db, userId)
+  if (!result) return { available: false }
+  const { row } = result
   return residentOperatorContactResponseSchema.parse({
     available: true,
     community: { id: row.communityId, name: row.communityName },
     operatorDisplayName: row.staffDisplayName,
-    qrImageUrl: contact.qrImageUrl.trim(),
+    qrImageUrl: OPERATOR_CONTACT_RESIDENT_IMAGE_URL,
   })
+}
+
+export function getResidentOperatorContactImage(db: AppDatabase, userId: string) {
+  const result = readResidentContact(db, userId)
+  return result ? decodeQrImage(result.contact.qrImageUrl) : null
 }

@@ -1,10 +1,12 @@
 import type { z } from 'zod'
 import type { Hono } from 'hono'
 import { eq } from 'drizzle-orm'
+import { bodyLimit } from 'hono/body-limit'
 
 import {
   API_ERROR_CODES,
   COMMUNITY_OPERATOR_CONTACT_ROUTES,
+  OPERATOR_CONTACT_IMAGE_MAX_LENGTH,
   saveCommunityOperatorContactRequestSchema,
   setCommunityOperatorContactEnabledRequestSchema,
   type ApiErrorCode,
@@ -75,7 +77,10 @@ export function registerCommunityOperatorContactRoutes(
     }
   })
 
-  app.put(COMMUNITY_OPERATOR_CONTACT_ROUTES.admin, async (c) => {
+  app.put(COMMUNITY_OPERATOR_CONTACT_ROUTES.admin, bodyLimit({
+    maxSize: OPERATOR_CONTACT_IMAGE_MAX_LENGTH + 1024,
+    onError: (c) => fail(c, 400, API_ERROR_CODES.invalidRequest, '二维码图片过大（不超过 512 KB）'),
+  }), async (c) => {
     const session = requireAdmin(c)
     if (session instanceof Response) return session
     if (!validCsrf(c, config, session)) {
@@ -87,7 +92,7 @@ export function registerCommunityOperatorContactRoutes(
       saveCommunityOperatorContactRequestSchema,
     )
     if (!body) {
-      return fail(c, 400, API_ERROR_CODES.invalidRequest, '承接运营员或二维码地址不正确')
+      return fail(c, 400, API_ERROR_CODES.invalidRequest, '运营人员或二维码图片不正确')
     }
     try {
       return c.json(saveCommunityOperatorContact(db, {

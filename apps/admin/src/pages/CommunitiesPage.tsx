@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert, App as AntdApp, Button, Divider, Drawer, Form, Input, Select, Space, Tag, Typography,
 } from 'antd'
-import { EnvironmentOutlined, PlusOutlined, QrcodeOutlined, UserAddOutlined } from '@ant-design/icons'
-import type { CommunityLocation } from '@sanchuang-dev/local-life-contracts'
+import { EnvironmentOutlined, PlusOutlined, QrcodeOutlined, UploadOutlined, UserAddOutlined } from '@ant-design/icons'
+import { OPERATOR_CONTACT_IMAGE_MAX_BYTES, operatorContactImageSchema, type CommunityLocation } from '@sanchuang-dev/local-life-contracts'
 import type { AuthenticatedSession } from '../services/auth'
 import {
   adminRequest, getManagedOperatorContact, listManagedCommunities, listManagedStaff,
@@ -61,6 +61,9 @@ export function CommunitiesPage({ session }: Props) {
   const [contactDrawer, setContactDrawer] = useState<ManagedCommunity | null>(null)
   const [contact, setContact] = useState<ManagedOperatorContact | null>(null)
   const [contactLoading, setContactLoading] = useState(false)
+  const [imageReading, setImageReading] = useState(false)
+  const [contactReadFailed, setContactReadFailed] = useState(false)
+  const contactImageInput = useRef<HTMLInputElement>(null)
   const [contactSaving, setContactSaving] = useState(false)
   const [contactToggling, setContactToggling] = useState(false)
   const [contactError, setContactError] = useState<string | null>(null)
@@ -365,6 +368,8 @@ export function CommunitiesPage({ session }: Props) {
     setContactError(null)
     setPreviewFailedUrl(null)
     setContactLoading(true)
+    setContactReadFailed(false)
+    setImageReading(false)
     contactForm.resetFields()
     getManagedOperatorContact(community.id)
       .then((result) => {
@@ -382,6 +387,7 @@ export function CommunitiesPage({ session }: Props) {
       })
       .catch((cause: unknown) => {
         if (sequence === contactSequence.current) {
+          setContactReadFailed(true)
           setContactError(cause instanceof Error ? cause.message : '企业微信承接配置读取失败')
         }
       })
@@ -392,6 +398,7 @@ export function CommunitiesPage({ session }: Props) {
   const closeContactDrawer = () => {
     if (contactSaving || contactToggling) return
     contactSequence.current += 1
+    setImageReading(false)
     setContactDrawer(null)
     setContact(null)
     setContactError(null)
@@ -420,7 +427,7 @@ export function CommunitiesPage({ session }: Props) {
     }
   }
   const requestSaveContact = () => {
-    if (!contactDrawer || contactSaving) return
+    if (!contactDrawer || contactSaving || contactLoading || contactReadFailed || contactToggling || imageReading) return
     const values = contactForm.getFieldsValue()
     const staffAccountId = values.staffAccountId
     const qrImageUrl = (values.qrImageUrl ?? '').trim()
@@ -428,8 +435,8 @@ export function CommunitiesPage({ session }: Props) {
       setContactError('请选择一名已获本社区授权的运营员')
       return
     }
-    if (!/^https?:\/\/[^\s]+$/i.test(qrImageUrl)) {
-      setContactError('请填写以 http:// 或 https:// 开头的二维码图片地址')
+    if (!operatorContactImageSchema.safeParse(qrImageUrl).success || previewFailedUrl === qrImageUrl) {
+      setContactError('请上传有效的 PNG 或 JPEG 二维码图片')
       return
     }
     setContactError(null)
@@ -444,6 +451,34 @@ export function CommunitiesPage({ session }: Props) {
       return
     }
     void persistContact(staffAccountId, qrImageUrl)
+  }
+  const readContactImage = (file: File | undefined) => {
+    if (!file || !contactDrawer) return
+    if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > OPERATOR_CONTACT_IMAGE_MAX_BYTES) {
+      setContactError('请选择 PNG 或 JPEG 图片，大小不超过 512 KB')
+      return
+    }
+    const sequence = contactSequence.current
+    const reader = new FileReader()
+    setContactError(null)
+    setImageReading(true)
+    reader.onload = () => {
+      if (sequence !== contactSequence.current) return
+      setImageReading(false)
+      const value = reader.result
+      if (typeof value !== 'string' || !operatorContactImageSchema.safeParse(value).success) {
+        setContactError('图片格式不正确，请重新选择')
+        return
+      }
+      setPreviewFailedUrl(null)
+      contactForm.setFieldValue('qrImageUrl', value)
+    }
+    reader.onerror = () => {
+      if (sequence !== contactSequence.current) return
+      setImageReading(false)
+      setContactError('图片读取失败，请重新选择')
+    }
+    reader.readAsDataURL(file)
   }
   const toggleContactEnabled = async () => {
     if (!contactDrawer || !contact || contactToggling) return
@@ -471,7 +506,7 @@ export function CommunitiesPage({ session }: Props) {
     }
     modal.confirm({
       title: '停用企业微信承接入口？',
-      content: '停用后居民端不再显示该二维码；配置与图片地址会保留，可随时重新启用。',
+      content: '停用后居民端不再显示该二维码；配置与二维码会保留，可随时重新启用。',
       okText: '停用',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -486,9 +521,7 @@ export function CommunitiesPage({ session }: Props) {
     ? operatorsFor(contactDrawer.id).filter((person) => person.status === 'active')
     : []
   const qrPreview = (contactQrUrl ?? '').trim()
-  const qrPreviewValid = /^https?:\/\//i.test(qrPreview)
-  const currentQrUrl = contact?.qrImageUrl.trim() ?? ''
-  const currentQrValid = /^https?:\/\//i.test(currentQrUrl)
+  const qrPreviewValid = operatorContactImageSchema.safeParse(qrPreview).success
   const availableGridWorkers = staff.filter((person) =>
     person.role === 'grid_worker' &&
     person.status === 'active' &&
@@ -692,7 +725,7 @@ export function CommunitiesPage({ session }: Props) {
               type="primary"
               icon={<QrcodeOutlined/>}
               loading={contactSaving}
-              disabled={contactLoading || contactToggling}
+              disabled={contactLoading || contactReadFailed || contactToggling || imageReading || !qrPreviewValid || previewFailedUrl === qrPreview}
               onClick={requestSaveContact}
             >
               保存配置
@@ -703,7 +736,9 @@ export function CommunitiesPage({ session }: Props) {
             <Alert type="error" showIcon title="操作未成功" description={contactError} style={{ marginBottom: 16 }}/>
           )}
           {contactLoading ? (
-            <Typography.Text type="secondary">正在读取企业微信承接配置…</Typography.Text>
+            <Typography.Text type="secondary">正在读取企业微信配置…</Typography.Text>
+          ) : contactReadFailed ? (
+            <Button onClick={() => { if (contactDrawer) openContactDrawer(contactDrawer) }}>重新读取</Button>
           ) : (
             <Space orientation="vertical" size={16} style={{ width: '100%' }}>
               {contact ? (
@@ -725,18 +760,6 @@ export function CommunitiesPage({ session }: Props) {
                     </Typography.Text>
                     <Typography.Text type="secondary"> · {contact.staffUsername}</Typography.Text>
                   </div>
-                  {currentQrValid && previewFailedUrl !== currentQrUrl ? (
-                    <div style={{ width: 180, marginBottom: 8 }}>
-                      <img
-                        src={currentQrUrl}
-                        alt="当前企业微信二维码"
-                        style={{ width: '100%', border: '1px solid #eee', borderRadius: 8, padding: 4 }}
-                        onError={() => setPreviewFailedUrl(currentQrUrl)}
-                      />
-                    </div>
-                  ) : (
-                    <Typography.Text type="secondary">二维码图片暂时无法预览，请检查图片地址。</Typography.Text>
-                  )}
                   {!contact.available && (
                     <Alert
                       type="warning"
@@ -749,7 +772,7 @@ export function CommunitiesPage({ session }: Props) {
                             ? '承接运营员已失去本社区授权，请重新选择本社区在授权范围内的运营员。'
                             : !contact.enabled
                               ? '承接入口已停用，居民端不会显示该二维码。'
-                              : '二维码图片地址不是有效的 http(s) 地址，请重新填写。'
+                              : '二维码图片无效，请重新上传。'
                       }
                     />
                   )}
@@ -793,30 +816,43 @@ export function CommunitiesPage({ session }: Props) {
                     notFoundContent="本社区暂无可选运营员，请先在「运营员授权」中授权"
                   />
                 </Form.Item>
-                <Form.Item
-                  name="qrImageUrl"
-                  label="企业微信二维码图片地址"
-                  extra="仅接受绝对 http(s) 图片地址。系统不托管图片文件，请先上传至现有素材库或图床再填写地址。"
-                  rules={[
-                    { required: true, message: '请填写二维码图片地址' },
-                    { pattern: /^https?:\/\/[^\s]+$/i, message: '地址必须以 http:// 或 https:// 开头' },
-                  ]}
-                >
-                  <Input placeholder="https://cdn.example.com/operator-wechat-qr.png" allowClear/>
+                <Form.Item name="qrImageUrl" hidden><Input /></Form.Item>
+                <Form.Item label="企业微信二维码" required>
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    <Button icon={<UploadOutlined/>} onClick={() => contactImageInput.current?.click()}
+                      disabled={imageReading || contactSaving || contactToggling}>
+                      {qrPreviewValid ? '更换二维码' : '上传二维码'}
+                    </Button>
+                    <input
+                      ref={contactImageInput}
+                      style={{ display: 'none' }}
+                      aria-label="上传二维码"
+                      type="file"
+                      accept="image/png,image/jpeg"
+                      disabled={imageReading || contactSaving || contactToggling}
+                      onChange={(event) => {
+                        readContactImage(event.currentTarget.files?.[0])
+                        event.currentTarget.value = ''
+                      }}
+                    />
+                    <Typography.Text type="secondary">PNG / JPEG · 不超过 512 KB{imageReading ? ' · 正在读取…' : ''}</Typography.Text>
+                  </div>
                 </Form.Item>
               </Form>
               {qrPreviewValid && previewFailedUrl !== qrPreview ? (
                 <div style={{ width: 180 }}>
                   <img
                     src={qrPreview}
-                    alt="待保存企业微信二维码预览"
+                    alt="企业微信二维码预览"
                     style={{ width: '100%', border: '1px solid #eee', borderRadius: 8, padding: 4 }}
                     onError={() => setPreviewFailedUrl(qrPreview)}
                   />
                 </div>
+              ) : previewFailedUrl === qrPreview && qrPreviewValid ? (
+                <Typography.Text type="danger">二维码无法预览，请重新上传。</Typography.Text>
               ) : null}
               <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-                请确认图片是运营人员本人的企业微信「加我为联系人」二维码，不是群二维码，也不是活动推广二维码。
+                请上传运营人员本人的企业微信联系人二维码。
               </Typography.Paragraph>
             </Space>
           )}

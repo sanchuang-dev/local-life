@@ -602,7 +602,7 @@ describe('Community grid territory management', () => {
 })
 
 describe('Community operator Enterprise WeChat contact', () => {
-  const QR_URL = 'https://cdn.example.com/wechat/operator-a.png'
+  const QR_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPzQAAAAASUVORK5CYII='
   const operator = {
     id: '123e4567-e89b-42d3-a456-4266141740c3',
     username: 'operator.a',
@@ -657,10 +657,9 @@ describe('Community operator Enterprise WeChat contact', () => {
     let drawer = document.querySelector('.ant-drawer-open') as HTMLElement
     expect(await within(drawer).findByText('尚未配置')).toBeTruthy()
     await chooseOption(within(drawer).getByLabelText('承接运营员'), '王运营 · operator.a')
-    fireEvent.change(
-      within(drawer).getByPlaceholderText('https://cdn.example.com/operator-wechat-qr.png'),
-      { target: { value: QR_URL } },
-    )
+    const image = new File([Uint8Array.from(atob(QR_URL.split(',')[1]!), (char) => char.charCodeAt(0))], 'qr.png', { type: 'image/png' })
+    fireEvent.change(within(drawer).getByLabelText('上传二维码'), { target: { files: [image] } })
+    await within(drawer).findByAltText('企业微信二维码预览')
     const saveButton = within(drawer).getByRole('button', { name: /保存配置/ })
     expect(saveButton.hasAttribute('disabled')).toBe(false)
     fireEvent.click(saveButton)

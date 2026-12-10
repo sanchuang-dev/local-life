@@ -209,8 +209,8 @@ export const staffCommunityAssignments = sqliteTable(
  * authorization, and resident reads re-check them on every request so revoking
  * the operator or disabling the account hides the entry immediately.
  *
- * Only an absolute remote image URL is stored: this repository has no binary
- * upload/asset storage boundary.
+ * One bounded raster QR image per community, stored as a data URL in SQLite.
+ * The resident receives a scoped same-origin image route, not the stored payload.
  */
 export const communityOperatorContacts = sqliteTable(
   'community_operator_contacts',
@@ -233,7 +233,7 @@ export const communityOperatorContacts = sqliteTable(
     index('community_operator_contact_staff_idx').on(table.staffAccountId),
     check(
       'community_operator_contacts_qr_check',
-      sql`length(trim(${table.qrImageUrl})) BETWEEN 1 AND 2048`,
+      sql`length(trim(${table.qrImageUrl})) BETWEEN 1 AND 699075`,
     ),
   ],
 )
