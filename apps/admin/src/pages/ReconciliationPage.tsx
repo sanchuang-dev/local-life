@@ -1,10 +1,9 @@
 import { PageInfoAlert } from '../components/PageInfoHelp'
-import { PaymentReconciliationPanel } from './PaymentReconciliationPanel'
+import { DataPanel, type PanelColumn, type PanelQuery } from '../shared/components/DataPanel'
 import {
   Alert,
   App as AntdApp,
   Button,
-  Card,
   Descriptions,
   Drawer,
   Empty,
@@ -91,6 +90,8 @@ const DIFF_REASON_META: Record<ReconciliationDiffReason, { label: string; hint: 
 
 const SEVERITY_COLOR = { low: 'default', medium: 'orange', high: 'red' } as const
 
+const BATCH_QUERY: PanelQuery<Record<string, never>, never> = { filters: {}, page: 1, pageSize: 20 }
+
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u
 
 function batchErrorTitle(error: Error | null, fallback: string): string {
@@ -108,7 +109,7 @@ export function ReconciliationPage() {
     return (
       <div className="page">
         <PageHeader
-          title="经营对账"
+          title="对账批次"
           description="对账批次、差异核对与导出仅对管理员与运营员开放。"
           status={<Tag>无权限</Tag>}
         />
@@ -134,7 +135,6 @@ function ReconciliationConsole({ session }: { session: AuthenticatedSession }) {
   const [batches, setBatches] = useState<ReconciliationBatch[]>([])
   const [batchesLoading, setBatchesLoading] = useState(true)
   const [batchesError, setBatchesError] = useState<Error | null>(null)
-  const [batchesAsOf, setBatchesAsOf] = useState<string | null>(null)
   const [listToken, setListToken] = useState(0)
 
   useEffect(() => {
@@ -146,12 +146,10 @@ function ReconciliationConsole({ session }: { session: AuthenticatedSession }) {
       .then((result) => {
         if (!active) return
         setBatches(result.items)
-        setBatchesAsOf(result.asOf)
       })
       .catch((cause: unknown) => {
         if (!active || controller.signal.aborted) return
         setBatches([])
-        setBatchesAsOf(null)
         setBatchesError(cause instanceof Error ? cause : new Error('对账批次加载失败'))
       })
       .finally(() => {
@@ -434,7 +432,7 @@ function ReconciliationConsole({ session }: { session: AuthenticatedSession }) {
 
   /* -------------------------------- columns -------------------------------- */
 
-  const batchColumns: ColumnsType<ReconciliationBatch> = [
+  const batchColumns: PanelColumn<ReconciliationBatch, never>[] = [
     {
       title: '批次号',
       dataIndex: 'batchNo',
@@ -489,6 +487,7 @@ function ReconciliationConsole({ session }: { session: AuthenticatedSession }) {
     {
       title: '操作',
       key: 'actions',
+      hideable: false,
       render: (_value, row) => (
         <Space size={0} wrap>
           <Button type="link" size="small" onClick={() => void openDetail(row)}>
@@ -598,8 +597,8 @@ function ReconciliationConsole({ session }: { session: AuthenticatedSession }) {
   return (
     <div className="page">
       <PageHeader
-        title="经营对账"
-        description="按业务日期间创建、核对并锁定对账批次，导出冻结的账面流水。对账不产生应付、分账或付款事实。"
+        title="对账批次"
+        description="按业务日期核对流水，锁定后冻结合计与归属。"
         extra={
           <Space wrap>
             <Button onClick={confirmWholeExport} loading={exporting}>导出全部 CSV</Button>
@@ -609,101 +608,26 @@ function ReconciliationConsole({ session }: { session: AuthenticatedSession }) {
       />
 
       <div className="page-stack">
-        <div
-          className="ledger-tabpanel"
-          role="tabpanel"
-          aria-label="经营对账"
-        >
-          <PageInfoAlert
-            type="info"
-            showIcon
-            title="口径与边界"
-            description="批次成员按「对账期间 + 社区范围」从不可变流水派生，系统不会回写流水；锁定只让合计与归属冻结。锁定之后补录的流水会以「锁后补录」出现在差异页，绝不会静默并入已冻结账目。"
-          />
-
-          <PaymentReconciliationPanel />
-
-          {batchesError ? (
-            <Alert
-              type="error"
-              showIcon
-              title={batchErrorTitle(batchesError, '对账批次加载失败')}
-              description={batchesError.message}
-              action={
-                <Button size="small" onClick={refreshBatches}>
-                  重试
-                </Button>
-              }
-            />
-          ) : (
-            <Card
-              size="small"
-              title="对账批次"
-              extra={
-                <Space wrap size={8}>
-                  {batchesAsOf ? (
-                    <Typography.Text type="secondary">
-                      数据截至 {formatDateTime(batchesAsOf)}（Asia/Shanghai）
-                    </Typography.Text>
-                  ) : null}
-                  <Button size="small" onClick={refreshBatches} loading={batchesLoading}>
-                    刷新
-                  </Button>
-                </Space>
-              }
-            >
-              <Table<ReconciliationBatch>
-                rowKey={(row) => row.batchId}
-                columns={batchColumns}
-                dataSource={batches}
-                loading={batchesLoading}
-                size="small"
-                pagination={false}
-                scroll={{ x: 'max-content' }}
-                locale={{
-                  emptyText: batchesLoading ? null : (
-                    <Empty
-                      image={Empty.PRESENTED_IMAGE_SIMPLE}
-                      description="还没有对账批次"
-                    >
-                      <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
-                        先按一个业务日期间新建批次，核对完差异后再锁定。没有批次时，期间内的流水
-                        处于「未纳入」状态。
-                      </Typography.Paragraph>
-                      <Button size="small" type="primary" onClick={openCreate}>
-                        新建对账批次
-                      </Button>
-                    </Empty>
-                  ),
-                }}
-              />
-            </Card>
-          )}
-
-          <div className="ledger-note" role="note" aria-label="对账口径说明">
-            <Typography.Text strong>对账口径说明</Typography.Text>
-            <ul>
-              <li>
-                期间是<b>业务日期</b>（<code>YYYY-MM-DD</code>），按 Asia/Shanghai 解释，含首尾
-                两天；跨月的期间同样闭合。
-              </li>
-              <li>
-                <b>未纳入</b>是待办：期间内、但没有任何已锁定批次覆盖的流水；<b>锁后补录</b>是
-                既成事实：期间被锁定、但流水在锁定之后才录入。两者按构造互斥，本页并列展示，
-                <b>绝不相加</b>，也不据此推导应付或分账。
-              </li>
-              <li>
-                差异结论清单每一项都是「必须有人处理」的判断；异常只是复核提示，复核不会修改
-                流水本身。
-              </li>
-              <li>
-                CSV 走独立下载通道（不是 JSON 接口）：文件为 UTF-8 BOM + CRLF，可直接用中文
-                Excel 打开；每次导出都会留一条审计记录。
-              </li>
-            </ul>
-          </div>
-        </div>
-
+        <PageInfoAlert
+          title="对账口径"
+          description="业务日期含首尾两天，按北京时间计算。锁后补录不计入已锁定批次，未纳入与锁后补录不相加。对账不产生应付或分账。CSV 导出保留审计记录。"
+        />
+        <DataPanel<ReconciliationBatch, Record<string, never>, never>
+          id="reconciliation-batches"
+          label="对账批次列表"
+          rowKey={(row) => row.batchId}
+          query={BATCH_QUERY}
+          onQueryChange={() => undefined}
+          initialFilters={BATCH_QUERY.filters}
+          data={{ rows: batches, total: batches.length, loading: batchesLoading, error: batchesError ?? undefined }}
+          filters={[]}
+          columns={batchColumns}
+          onRefresh={refreshBatches}
+          pagination={false}
+          fillRemainingHeight
+          errorTitle={batchErrorTitle(batchesError, '对账批次加载失败')}
+          emptyText="还没有对账批次"
+        />
       </div>
 
       {/* --------------------------- create batch modal -------------------------- */}

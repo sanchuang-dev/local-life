@@ -49,7 +49,6 @@ describe('filterNavigation', () => {
     expect(groups.map((group) => group.key)).toEqual(['performance'])
     expect(groups[0]?.pages.map((page) => page.key)).toEqual([
       '/performance/ledger',
-      '/reconciliation',
     ])
   })
 
@@ -165,6 +164,7 @@ describe('performance and reconciliation navigation', () => {
     for (const key of [
       '/performance',
       '/performance/ledger',
+      '/reconciliation/payments',
       '/reconciliation',
       '/settlements',
     ]) {
@@ -178,6 +178,8 @@ describe('performance and reconciliation navigation', () => {
     expect(groupForPage('/performance/ledger')?.label).toBe('业绩与对账')
     expect(groupForPage('/settlements')?.label).toBe('业绩与对账')
     expect(groupForPage('/reconciliation')?.label).toBe('业绩与对账')
+    expect(activeMenuKey('/reconciliation/payments')).toBe('/reconciliation/payments')
+    expect(findNavPage('/reconciliation/payments')?.label).toBe('支付异常核查')
   })
 
   it('stops calling the ledger an unimplemented module', () => {
@@ -210,6 +212,7 @@ describe('performance and reconciliation navigation', () => {
     for (const key of [
       '/performance',
       '/performance/ledger',
+      '/reconciliation/payments',
       '/reconciliation',
       '/settlements',
     ]) {

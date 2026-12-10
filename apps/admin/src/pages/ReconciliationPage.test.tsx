@@ -393,7 +393,9 @@ describe('SettlementsPage batch list', () => {
     renderPage(ADMIN_SESSION)
 
     expect(await screen.findByText('还没有对账批次')).toBeTruthy()
-    expect(screen.getByText(/期间内的流水\s*处于「未纳入」状态/)).toBeTruthy()
+    expect(screen.getByRole('region', { name: '对账批次列表' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '查询' })).toBeNull()
+    expect(screen.queryByLabelText('数据分页')).toBeNull()
     // The empty state must not claim a zero statement.
     expect(screen.queryByText('¥0.00 账面毛额')).toBeNull()
   })
@@ -404,10 +406,10 @@ describe('SettlementsPage batch list', () => {
     renderPage(ADMIN_SESSION)
     await screen.findByText(BATCH_NO)
 
-    const note = screen.getByRole('note', { name: '对账口径说明' })
-    expect(within(note).getByText(/含首尾\s*两天/)).toBeTruthy()
-    expect(within(note).getByText(/绝不相加/)).toBeTruthy()
-    expect(within(note).getByText(/UTF-8 BOM \+ CRLF/)).toBeTruthy()
+    expect(screen.getByText(/业务日期含首尾两天/)).toBeTruthy()
+    expect(screen.getByText(/未纳入与锁后补录不相加/)).toBeTruthy()
+    expect(screen.getByText(/CSV 导出保留审计记录/)).toBeTruthy()
+    expect(screen.queryByRole('region', { name: '支付核查列表' })).toBeNull()
   })
 })
 
