@@ -4,6 +4,7 @@ import { activityRewardPlanSchema } from './rewards.js'
 import { publicPurchaseRewardSchema, purchaseRewardPlanSchema } from './purchase-reward.js'
 import { activityStatusSchema, authCommunitySchema, staffRoleSchema } from './identity.js'
 import { ledgerEvidenceKindSchema } from './ledger.js'
+import { REMOTE_IMAGE_URL_MAX_LENGTH, remoteHttpImageUrlSchema } from './media.js'
 import {
   paymentChannelSchema,
   paymentEventSourceSchema,
@@ -812,36 +813,15 @@ export type ActivityThemeKey = z.infer<typeof activityThemeKeySchema>
 /** Historical/default theme; matches the pre-#309 activity page styling. */
 export const DEFAULT_ACTIVITY_THEME_KEY: ActivityThemeKey = 'community-green'
 
-export const ACTIVITY_VISUAL_IMAGE_URL_MAX_LENGTH = 2048
+export const ACTIVITY_VISUAL_IMAGE_URL_MAX_LENGTH = REMOTE_IMAGE_URL_MAX_LENGTH
 export const ACTIVITY_PROMO_TITLE_MAX_LENGTH = 40
 export const ACTIVITY_PROMO_SUBTITLE_MAX_LENGTH = 80
 
 /**
- * Absolute http(s) URL with a non-empty host. Implemented as an anchored regex
- * (rather than `new URL`) because this package is also type-checked without the
- * DOM/Node `URL` global. Anything that is not http(s) — notably `javascript:`
- * and `data:` — cannot match.
+ * A promotional image is an absolute, remote http(s) URL only (shared media
+ * boundary). The admin form accepts a URL because there is no upload pipeline.
  */
-const HTTP_IMAGE_URL_PATTERN = /^https?:\/\/[^\s/?#]+(?:[/?#][^\s]*)?$/iu
-
-/**
- * A promotional image is an absolute, remote http(s) URL only.
- *
- * The admin form accepts a URL because there is no upload pipeline yet; that
- * makes `javascript:`/`data:` payloads the main injection risk. Rejecting
- * anything that does not match an absolute http(s) URL keeps both the H5
- * `<img src>` and the WeChat JS-SDK `imgUrl` on a scheme the browser will not
- * execute.
- */
-export const activityVisualImageUrlSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(ACTIVITY_VISUAL_IMAGE_URL_MAX_LENGTH)
-  .refine(
-    (value) => HTTP_IMAGE_URL_PATTERN.test(value),
-    'image URL must be an absolute http(s) URL',
-  )
+export const activityVisualImageUrlSchema = remoteHttpImageUrlSchema
 
 /**
  * Read shape of the visual configuration.
@@ -3108,6 +3088,8 @@ export * from './purchase-reward.js'
 export * from './ledger.js'
 export * from './user-directory.js'
 export * from './resident-community.js'
+export * from './operator-contact.js'
+export * from './media.js'
 export * from './resident-profile.js'
 export * from './draw.js'
 export * from './payments.js'
