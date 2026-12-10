@@ -85,6 +85,19 @@ export function localOrderPaymentDisplay(order: PaymentOrder): LocalOrderPayment
       payment,
     }
   }
+  // A cancelled/rejected order's own terminal state is the label. Its intent may
+  // be `failed` because the resident cancelled the payment, or `closed` because
+  // the channel close was verified; neither means the *order* failed. Paid or
+  // confirming money still wins above so the resident is warned not to pay again.
+  if (order.status === 'cancelled' || order.status === 'rejected') {
+    return {
+      kind: 'manual',
+      label: localOrderStatusLabels[order.status],
+      tone: localOrderStatusTone(order.status),
+      description: localOrderStatusDescriptions[order.status],
+      payment,
+    }
+  }
   if (payment?.status === 'failed') {
     return {
       kind: 'failed',

@@ -10,6 +10,7 @@ import {
 import { describeOrderAttribution } from '../components/life/localOrderAttribution'
 import { localOrderAmountLines, shortCouponId } from '../components/life/localOrderCoupon'
 import { LocalOrderPaymentPanel } from '../components/life/LocalOrderPaymentPanel'
+import { LocalOrderCancelPanel } from '../components/life/LocalOrderCancelPanel'
 import { localOrderPaymentDisplay } from '../components/life/localOrderPayment'
 import { useBackTarget } from '../hooks/useBackTarget'
 import { useMyLocalOrder } from '../hooks/useLocalOrders'
@@ -100,6 +101,7 @@ function OrderDetailBody({
       </section>
 
       <LocalOrderPaymentPanel order={order} onRefresh={refreshOrder} />
+      <LocalOrderCancelPanel key={order.id} order={order} onRefresh={refreshOrder} />
 
       <section className="mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
         <h2 className="text-[15px] font-semibold text-slate-800">商品明细</h2>
@@ -182,9 +184,12 @@ function OrderDetailBody({
 /**
  * `/me/orders/:localOrderId` — one of the resident's own orders.
  *
- * Read-only on purpose: the contract has no resident cancel or edit route, so
- * this page offers none. A 404 (including another resident's order) is shown as
- * "订单不存在或无权查看" instead of implying the order might exist elsewhere.
+ * Read-only facts plus two server-derived actions: the payment panel and the
+ * ORD-01 cancellation panel. The cancel entrance appears only when the API says
+ * the order is still cancellable; the action itself settles any live payment
+ * intent before the order becomes cancelled. A 404 (including another resident's
+ * order) is shown as "订单不存在或无权查看" instead of implying the order might
+ * exist elsewhere.
  */
 export function MyOrderDetailPage() {
   const { localOrderId } = useParams()

@@ -1,12 +1,14 @@
 import {
   LOCAL_ORDER_ROUTES,
   createLocalOrderRequestSchema,
+  localOrderCancelResponseSchema,
   localOrderDetailSchema,
   localOrderListResponseSchema,
   localOrderTeamOptionListResponseSchema,
   localOrderVerifyRequestSchema,
   updateLocalOrderStatusRequestSchema,
   type CreateLocalOrderRequest,
+  type LocalOrderCancelResponse,
   type LocalOrderDetail,
   type LocalOrderListQuery,
   type LocalOrderListResponse,
@@ -17,12 +19,9 @@ import {
 import { API_PREFIX, fillRoute, requestLocal, withQuery, type SafelyParsable } from './localApi'
 
 /**
- * Resident order-registration client (#109).
- *
- * The order domain is *registration only*: there is no payment, no cart and no
- * resident cancellation route in the contract. So this module exposes exactly
- * three calls — register, list my orders, read one of my orders — and never
- * invents a fourth.
+ * Resident order-registration client (#109), now including the ORD-01 cancel
+ * action. Payment creation lives in `localPayments.ts`; this module never writes
+ * a paid/cancelled status on its own.
  */
 
 /** The POST answers `{ created, order }`; the surfaces only need the order. */
@@ -107,6 +106,25 @@ export function getMyLocalOrder(
     localOrderDetailSchema,
     '订单详情',
     { signal },
+  )
+}
+
+/**
+ * POST /local-orders/:localOrderId/cancel — ORD-01.
+ *
+ * The empty request carries no resident, status or payment result. The server
+ * checks ownership/CSRF, settles any live channel intent, and returns the real
+ * cancelled detail. A retry is a success with `alreadyCancelled: true`.
+ */
+export function cancelMyLocalOrder(
+  csrfToken: string,
+  orderId: string,
+): Promise<LocalOrderCancelResponse> {
+  return requestLocal(
+    `${API_PREFIX}${fillRoute(LOCAL_ORDER_ROUTES.myCancel, ':localOrderId', orderId)}`,
+    localOrderCancelResponseSchema,
+    '取消订单结果',
+    { method: 'POST', csrfToken },
   )
 }
 
