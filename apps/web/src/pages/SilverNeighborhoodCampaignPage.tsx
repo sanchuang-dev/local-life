@@ -432,6 +432,12 @@ export function SilverNeighborhoodCampaignPage() {
 
   return (
     <div className="activity-page pb-7" style={themeStyle} data-activity-theme={themeName}>
+      {wechatShare.diagnostic !== null && (
+        <section className="m-3 rounded border border-slate-300 bg-white p-3 text-slate-900" aria-label="微信分享诊断">
+          <p className="font-bold">微信分享诊断 · {wechatShare.status}</p>
+          <pre className="mt-2 whitespace-pre-wrap break-all text-xs leading-5">{wechatShare.diagnostic.join('\n')}</pre>
+        </section>
+      )}
       {/* Remove callback markers regardless of the current session branch. */}
       <ActivityLoginMarkerCleanup
         authenticated={auth.session !== null}
