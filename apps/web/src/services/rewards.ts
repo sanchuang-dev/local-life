@@ -13,6 +13,8 @@ import {
   activityRewardGrantSchema,
   adminActivityCheckinListSchema,
   adminActivityRewardOverviewSchema,
+  rewardRedeemPreviewRequestSchema,
+  rewardRedeemPreviewSchema,
   rewardRedeemRequestSchema,
   rewardRedeemResponseSchema,
   teamRewardStateSchema,
@@ -25,6 +27,7 @@ import {
   type AdminActivityCheckinList,
   type AdminActivityRewardOverview,
   type RewardRedeemResponse,
+  type RewardRedeemPreview,
   type TeamRewardState,
 } from '@sanchuang-dev/local-life-contracts'
 import { apiErrorFromResponse } from '../hooks/apiError'
@@ -217,7 +220,7 @@ export function listActivityCheckins(
   )
 }
 
-/** POST .../checkins/:checkinId/verify — only verified check-ins count for a reward. */
+/** POST .../checkins/:checkinId/verify — optional historical verification, not eligibility. */
 export function verifyCheckin(
   csrfToken: string,
   activityId: string,
@@ -312,5 +315,15 @@ export function redeemCredentialCode(
     rewardRedeemResponseSchema,
     '核销',
     { method: 'POST', csrfToken, body },
+  )
+}
+
+/** Inspect the code without redeeming. POST keeps plaintext out of the URL. */
+export function previewRewardRedemption(csrfToken: string, code: string): Promise<RewardRedeemPreview> {
+  return requestReward(
+    rewardApiPath(REWARD_ROUTES.redeemPreview),
+    rewardRedeemPreviewSchema,
+    '检查核销码',
+    { method: 'POST', csrfToken, body: rewardRedeemPreviewRequestSchema.parse({ code }) },
   )
 }

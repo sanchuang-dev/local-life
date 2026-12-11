@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Alert, App as AntdApp, Button, Drawer, Form, Input, Select, Space, Tag, Typography,
+  Alert, App as AntdApp, Button, Divider, Drawer, Form, Input, Select, Space, Tag, Typography,
 } from 'antd'
-import { EnvironmentOutlined, PlusOutlined, UserAddOutlined } from '@ant-design/icons'
-import type { CommunityLocation } from '@sanchuang-dev/local-life-contracts'
+import { EnvironmentOutlined, PlusOutlined, QrcodeOutlined, UploadOutlined, UserAddOutlined } from '@ant-design/icons'
+import { OPERATOR_CONTACT_IMAGE_MAX_BYTES, operatorContactImageSchema, type CommunityLocation } from '@sanchuang-dev/local-life-contracts'
 import type { AuthenticatedSession } from '../services/auth'
 import {
-  adminRequest, listManagedCommunities, listManagedStaff,
-  type ManagedCommunity, type ManagedStaff,
+  adminRequest, getManagedOperatorContact, listManagedCommunities, listManagedStaff,
+  saveManagedOperatorContact, setManagedOperatorContactEnabled,
+  type ManagedCommunity, type ManagedOperatorContact, type ManagedStaff,
 } from '../services/community-admin'
 import { PageHeader } from '../components/PageHeader'
 import { TencentLocationPicker } from '../components/TencentLocationPicker'
@@ -19,7 +20,9 @@ import './communities.css'
 interface Props { session: AuthenticatedSession }
 interface CommunityFilters { keyword: string }
 interface CommunityFormValues { name: string }
+interface OperatorContactFormValues { staffAccountId?: string; qrImageUrl?: string }
 const CREATE_FORM_ID = 'll-create-community-form'
+const OPERATOR_CONTACT_FORM_ID = 'll-operator-contact-form'
 
 export function CommunitiesPage({ session }: Props) {
   const { message, modal } = AntdApp.useApp()
@@ -55,6 +58,19 @@ export function CommunitiesPage({ session }: Props) {
   const [selectedStaffId, setSelectedStaffId] = useState<string | undefined>()
   const [staffSaving, setStaffSaving] = useState(false)
   const [staffError, setStaffError] = useState<string | null>(null)
+  const [contactDrawer, setContactDrawer] = useState<ManagedCommunity | null>(null)
+  const [contact, setContact] = useState<ManagedOperatorContact | null>(null)
+  const [contactLoading, setContactLoading] = useState(false)
+  const [imageReading, setImageReading] = useState(false)
+  const [contactReadFailed, setContactReadFailed] = useState(false)
+  const contactImageInput = useRef<HTMLInputElement>(null)
+  const [contactSaving, setContactSaving] = useState(false)
+  const [contactToggling, setContactToggling] = useState(false)
+  const [contactError, setContactError] = useState<string | null>(null)
+  const contactSequence = useRef(0)
+  const [previewFailedUrl, setPreviewFailedUrl] = useState<string | null>(null)
+  const [contactForm] = Form.useForm<OperatorContactFormValues>()
+  const contactQrUrl = Form.useWatch('qrImageUrl', contactForm)
 
   const refresh = useCallback(async () => {
     const sequence = ++refreshSequence.current
@@ -345,9 +361,167 @@ export function CommunitiesPage({ session }: Props) {
     }
   }
 
+  const openContactDrawer = (community: ManagedCommunity) => {
+    const sequence = ++contactSequence.current
+    setContactDrawer(community)
+    setContact(null)
+    setContactError(null)
+    setPreviewFailedUrl(null)
+    setContactLoading(true)
+    setContactReadFailed(false)
+    setImageReading(false)
+    contactForm.resetFields()
+    getManagedOperatorContact(community.id)
+      .then((result) => {
+        if (sequence !== contactSequence.current) return
+        setContact(result.contact)
+        if (result.contact) {
+          const stillSelectable = operatorsFor(community.id).some(
+            (person) => person.id === result.contact?.staffAccountId && person.status === 'active',
+          )
+          contactForm.setFieldsValue({
+            staffAccountId: stillSelectable ? result.contact.staffAccountId : undefined,
+            qrImageUrl: result.contact.qrImageUrl,
+          })
+        }
+      })
+      .catch((cause: unknown) => {
+        if (sequence === contactSequence.current) {
+          setContactReadFailed(true)
+          setContactError(cause instanceof Error ? cause.message : '企业微信承接配置读取失败')
+        }
+      })
+      .finally(() => {
+        if (sequence === contactSequence.current) setContactLoading(false)
+      })
+  }
+  const closeContactDrawer = () => {
+    if (contactSaving || contactToggling) return
+    contactSequence.current += 1
+    setImageReading(false)
+    setContactDrawer(null)
+    setContact(null)
+    setContactError(null)
+    contactForm.resetFields()
+  }
+  const persistContact = async (staffAccountId: string, qrImageUrl: string) => {
+    if (!contactDrawer || contactSaving) return
+    setContactSaving(true)
+    setContactError(null)
+    try {
+      const result = await saveManagedOperatorContact(
+        contactDrawer.id,
+        { staffAccountId, qrImageUrl },
+        session.csrfToken,
+      )
+      setContact(result.contact)
+      contactForm.setFieldsValue({
+        staffAccountId: result.contact?.staffAccountId,
+        qrImageUrl: result.contact?.qrImageUrl ?? qrImageUrl,
+      })
+      message.success(contact ? '企业微信承接人已更换' : '企业微信承接人已配置')
+    } catch (cause) {
+      setContactError(cause instanceof Error ? cause.message : '保存失败，请重试')
+    } finally {
+      setContactSaving(false)
+    }
+  }
+  const requestSaveContact = () => {
+    if (!contactDrawer || contactSaving || contactLoading || contactReadFailed || contactToggling || imageReading) return
+    const values = contactForm.getFieldsValue()
+    const staffAccountId = values.staffAccountId
+    const qrImageUrl = (values.qrImageUrl ?? '').trim()
+    if (!staffAccountId) {
+      setContactError('请选择一名已获本社区授权的运营员')
+      return
+    }
+    if (!operatorContactImageSchema.safeParse(qrImageUrl).success || previewFailedUrl === qrImageUrl) {
+      setContactError('请上传有效的 PNG 或 JPEG 二维码图片')
+      return
+    }
+    setContactError(null)
+    if (contact) {
+      modal.confirm({
+        title: '更换企业微信承接人？',
+        content: '保存后居民端立即使用新的运营员与二维码；旧二维码不再展示。',
+        okText: '确认更换',
+        cancelText: '取消',
+        onOk: () => persistContact(staffAccountId, qrImageUrl),
+      })
+      return
+    }
+    void persistContact(staffAccountId, qrImageUrl)
+  }
+  const readContactImage = (file: File | undefined) => {
+    if (!file || !contactDrawer) return
+    if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > OPERATOR_CONTACT_IMAGE_MAX_BYTES) {
+      setContactError('请选择 PNG 或 JPEG 图片，大小不超过 512 KB')
+      return
+    }
+    const sequence = contactSequence.current
+    const reader = new FileReader()
+    setContactError(null)
+    setImageReading(true)
+    reader.onload = () => {
+      if (sequence !== contactSequence.current) return
+      setImageReading(false)
+      const value = reader.result
+      if (typeof value !== 'string' || !operatorContactImageSchema.safeParse(value).success) {
+        setContactError('图片格式不正确，请重新选择')
+        return
+      }
+      setPreviewFailedUrl(null)
+      contactForm.setFieldValue('qrImageUrl', value)
+    }
+    reader.onerror = () => {
+      if (sequence !== contactSequence.current) return
+      setImageReading(false)
+      setContactError('图片读取失败，请重新选择')
+    }
+    reader.readAsDataURL(file)
+  }
+  const toggleContactEnabled = async () => {
+    if (!contactDrawer || !contact || contactToggling) return
+    setContactToggling(true)
+    setContactError(null)
+    try {
+      const result = await setManagedOperatorContactEnabled(
+        contactDrawer.id,
+        !contact.enabled,
+        session.csrfToken,
+      )
+      setContact(result.contact)
+      message.success(result.contact?.enabled ? '企业微信承接入口已启用' : '企业微信承接入口已停用')
+    } catch (cause) {
+      setContactError(cause instanceof Error ? cause.message : '状态更新失败，请重试')
+    } finally {
+      setContactToggling(false)
+    }
+  }
+  const requestToggleContact = () => {
+    if (!contact) return
+    if (!contact.enabled) {
+      void toggleContactEnabled()
+      return
+    }
+    modal.confirm({
+      title: '停用企业微信承接入口？',
+      content: '停用后居民端不再显示该二维码；配置与二维码会保留，可随时重新启用。',
+      okText: '停用',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: () => toggleContactEnabled(),
+    })
+  }
+
   const drawerCommunity = staffDrawer?.community
   const currentGridWorker = drawerCommunity ? gridWorkerFor(drawerCommunity.id) : undefined
   const currentOperators = drawerCommunity ? operatorsFor(drawerCommunity.id) : []
+  const contactOperators = contactDrawer
+    ? operatorsFor(contactDrawer.id).filter((person) => person.status === 'active')
+    : []
+  const qrPreview = (contactQrUrl ?? '').trim()
+  const qrPreviewValid = operatorContactImageSchema.safeParse(qrPreview).success
   const availableGridWorkers = staff.filter((person) =>
     person.role === 'grid_worker' &&
     person.status === 'active' &&
@@ -362,7 +536,7 @@ export function CommunitiesPage({ session }: Props) {
     <div className="page">
       <PageHeader
         title="社区管理"
-        description="社区、服务点、经营网格员与运营员授权；一个片区同一时间只有一名经营网格员。"
+        description="社区、服务点、经营网格员、运营员授权与企业微信承接人；一个片区同一时间只有一名经营网格员。"
       />
       {error && <Alert type="error" showIcon title="读取社区失败" description={error} />}
       <DataPanel<ManagedCommunity, CommunityFilters, 'name'>
@@ -378,6 +552,7 @@ export function CommunitiesPage({ session }: Props) {
         rowActions={isAdmin ? (community) => [
           { key: 'grid', label: '经营负责人', onClick: () => openStaffDrawer(community, 'grid') },
           { key: 'operators', label: '运营员授权', onClick: () => openStaffDrawer(community, 'operator') },
+          { key: 'operatorContact', label: '企微二维码', onClick: () => openContactDrawer(community) },
           { key: 'location', label: '设置位置', onClick: () => { void openPicker('update', community) }, disabled: mapLoading || locationSaving },
         ] : undefined}
         renderCard={(community) => (
@@ -535,6 +710,145 @@ export function CommunitiesPage({ session }: Props) {
                 }))}
                 notFoundContent="暂无可授权运营员，请先到「系统管理 → 管理员与权限」创建"
               />
+            </Space>
+          )}
+        </Drawer>
+        <Drawer
+          title={contactDrawer ? `企业微信承接人 · ${contactDrawer.name}` : '企业微信承接人'}
+          open={contactDrawer !== null}
+          size={480}
+          rootClassName="communities-drawer"
+          onClose={closeContactDrawer}
+          footer={<Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Button onClick={closeContactDrawer} disabled={contactSaving || contactToggling}>取消</Button>
+            <Button
+              type="primary"
+              icon={<QrcodeOutlined/>}
+              loading={contactSaving}
+              disabled={contactLoading || contactReadFailed || contactToggling || imageReading || !qrPreviewValid || previewFailedUrl === qrPreview}
+              onClick={requestSaveContact}
+            >
+              保存配置
+            </Button>
+          </Space>}
+        >
+          {contactError && (
+            <Alert type="error" showIcon title="操作未成功" description={contactError} style={{ marginBottom: 16 }}/>
+          )}
+          {contactLoading ? (
+            <Typography.Text type="secondary">正在读取企业微信配置…</Typography.Text>
+          ) : contactReadFailed ? (
+            <Button onClick={() => { if (contactDrawer) openContactDrawer(contactDrawer) }}>重新读取</Button>
+          ) : (
+            <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+              {contact ? (
+                <div>
+                  <Space size={6} wrap style={{ marginBottom: 8 }}>
+                    <Tag color={contact.enabled ? 'green' : 'default'} bordered={false}>
+                      {contact.enabled ? '已启用' : '已停用'}
+                    </Tag>
+                    <Tag color={contact.available ? 'blue' : 'orange'} bordered={false}>
+                      {contact.available ? '居民端可见' : '居民端不显示'}
+                    </Tag>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      更新于 {new Date(contact.updatedAt).toLocaleString('zh-CN')}
+                    </Typography.Text>
+                  </Space>
+                  <div style={{ marginBottom: 8 }}>
+                    <Typography.Text strong>
+                      {contact.staffDisplayName || contact.staffUsername}
+                    </Typography.Text>
+                    <Typography.Text type="secondary"> · {contact.staffUsername}</Typography.Text>
+                  </div>
+                  {!contact.available && (
+                    <Alert
+                      type="warning"
+                      showIcon
+                      title="当前配置对居民不可用"
+                      description={
+                        contact.staffStatus === 'disabled'
+                          ? '承接运营员账户已停用，居民端不会显示该二维码。'
+                          : !contact.operatorAuthorized
+                            ? '承接运营员已失去本社区授权，请重新选择本社区在授权范围内的运营员。'
+                            : !contact.enabled
+                              ? '承接入口已停用，居民端不会显示该二维码。'
+                              : '二维码图片无效，请重新上传。'
+                      }
+                    />
+                  )}
+                  <Button
+                    style={{ marginTop: 8 }}
+                    danger={contact.enabled}
+                    loading={contactToggling}
+                    disabled={contactSaving}
+                    onClick={requestToggleContact}
+                  >
+                    {contact.enabled ? '停用入口' : '启用入口'}
+                  </Button>
+                </div>
+              ) : (
+                <Typography.Text type="secondary">尚未配置</Typography.Text>
+              )}
+              <Divider style={{ margin: 0 }}/>
+              <Form form={contactForm} id={OPERATOR_CONTACT_FORM_ID} layout="vertical">
+                <Form.Item
+                  name="staffAccountId"
+                  label="承接运营员"
+                  extra="只能选择已获本社区授权的运营员；多名运营员时由这里明确指定一人。"
+                  rules={[{ required: true, message: '请选择承接运营员' }]}
+                >
+                  <Select
+                    style={{ width: '100%' }}
+                    placeholder="选择本社区已授权运营员"
+                    showSearch
+                    allowClear
+                    optionFilterProp="label"
+                    aria-label="承接运营员"
+                    options={contactOperators.map((person) => ({
+                      value: person.id,
+                      label: `${person.displayName || person.username} · ${person.username}`,
+                    }))}
+                    notFoundContent="本社区暂无可选运营员，请先在「运营员授权」中授权"
+                  />
+                </Form.Item>
+                <Form.Item name="qrImageUrl" hidden><Input /></Form.Item>
+                <Form.Item label="企业微信二维码" required>
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    <Button icon={<UploadOutlined/>} onClick={() => contactImageInput.current?.click()}
+                      disabled={imageReading || contactSaving || contactToggling}>
+                      {qrPreviewValid ? '更换二维码' : '上传二维码'}
+                    </Button>
+                    <input
+                      ref={contactImageInput}
+                      style={{ display: 'none' }}
+                      aria-label="上传二维码"
+                      type="file"
+                      accept="image/png,image/jpeg"
+                      disabled={imageReading || contactSaving || contactToggling}
+                      onChange={(event) => {
+                        readContactImage(event.currentTarget.files?.[0])
+                        event.currentTarget.value = ''
+                      }}
+                    />
+                    <Typography.Text type="secondary">PNG / JPEG · 不超过 512 KB{imageReading ? ' · 正在读取…' : ''}</Typography.Text>
+                  </div>
+                </Form.Item>
+              </Form>
+              {qrPreviewValid && previewFailedUrl !== qrPreview ? (
+                <div style={{ width: 180 }}>
+                  <img
+                    src={qrPreview}
+                    alt="企业微信二维码预览"
+                    style={{ width: '100%', border: '1px solid #eee', borderRadius: 8, padding: 4 }}
+                    onError={() => setPreviewFailedUrl(qrPreview)}
+                  />
+                </div>
+              ) : previewFailedUrl === qrPreview && qrPreviewValid ? (
+                <Typography.Text type="danger">二维码无法预览，请重新上传。</Typography.Text>
+              ) : null}
+              <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+                请上传运营人员本人的企业微信联系人二维码。
+              </Typography.Paragraph>
             </Space>
           )}
         </Drawer>

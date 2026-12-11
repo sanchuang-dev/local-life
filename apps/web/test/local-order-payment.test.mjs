@@ -46,6 +46,20 @@ test('pending, failed and closed payments keep distinct labels', () => {
   )
 })
 
+test('a cancelled or rejected order keeps its own label after the intent is closed', () => {
+  const cancelled = localOrderPaymentDisplay(summary({
+    status: 'cancelled',
+    payment: { status: 'failed', failureMessage: '居民主动取消' },
+  }))
+  assert.equal(cancelled.kind, 'manual')
+  assert.equal(cancelled.label, '已取消')
+  const rejected = localOrderPaymentDisplay(summary({
+    status: 'rejected',
+    payment: { status: 'closed' },
+  }))
+  assert.equal(rejected.label, '未通过')
+})
+
 test('an unpaid zero-amount order asks for coupon redemption, not a channel payment', () => {
   const display = localOrderPaymentDisplay(
     summary({ status: 'processing', snapshot: { netPayableCents: 0, couponDiscountCents: 2980 } }),
@@ -90,4 +104,10 @@ test('WeChat payment shows the amount without internal accounting jargon', () =>
   assert.match(paymentActionLabel(cap, 2980, false).disabledReason, /微信/)
   assert.match(localOrderPaymentDisplay(summary({ payment: { status: 'paid' } })).description, /请勿重复付款/)
   assert.match(localOrderPaymentDisplay(summary({ status: 'online_completed', payment: { simulated: true } })).description, /未实际扣款/)
+})
+
+test('server expiry and cancellation reasons take precedence over generic unpaid labels',()=>{
+  assert.equal(localOrderPaymentDisplay(summary({expiryPending:true,payment:{status:'pending'}})).kind,'confirming')
+  assert.equal(localOrderPaymentDisplay(summary({status:'cancelled',cancellationReason:'expiry',payment:{status:'closed'}})).label,'到期取消')
+  assert.equal(localOrderPaymentDisplay(summary({status:'cancelled',cancellationReason:'resident'})).label,'主动取消')
 })

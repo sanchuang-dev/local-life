@@ -275,11 +275,11 @@ describe('ActivityCheckinPage real data', () => {
     expect(screen.getByText('¥45.00')).toBeTruthy()
     expect(screen.getByText('仅队长')).toBeTruthy()
     expect(screen.getByText('72 小时')).toBeTruthy()
-    // Real check-in row plus the real "not verified yet" badge.
+    // Self check-in is valid without a historical verification stamp.
     expect(await screen.findByText('张阿姨')).toBeTruthy()
-    expect(screen.getByText('待核验')).toBeTruthy()
+    expect(screen.getByText('已签到')).toBeTruthy()
     // Server counts, not computed client-side.
-    expect(screen.getByText('已核验 0 · 待核验 1')).toBeTruthy()
+    expect(screen.getByText('已撤销 0')).toBeTruthy()
 
     await waitFor(() => {
       const urls = calls.map((call) => call.url)
@@ -305,7 +305,7 @@ describe('ActivityCheckinPage real data', () => {
     renderPage(ADMIN_SESSION)
 
     expect(await screen.findByText('该活动未配置奖励计划')).toBeTruthy()
-    expect(screen.getByText(/不会回退读取活动表里的可变字段/)).toBeTruthy()
+    expect(screen.getByText('本活动未开放签到奖励。')).toBeTruthy()
     // No fabricated statistics for an activity that has no plan.
     expect(screen.queryByText('冻结的奖励计划')).toBeNull()
     expect(screen.queryByText('有效签到')).toBeNull()
@@ -333,50 +333,21 @@ describe('ActivityCheckinPage real data', () => {
     expect(screen.queryByText('冻结的奖励计划')).toBeNull()
   })
 
-  it('posts the verify request with the real CSRF token and refreshes', async () => {
-    let verified = false
-    const calls = stubApi((url, init) => {
+  it('does not offer routine verification for effective self check-ins', async () => {
+    const calls = stubApi((url) => {
       if (url.startsWith('/api/admin/activities?')) {
         return json({ items: [summary()], total: 1, page: 1, pageSize: 50 })
       }
-      if (url === `/api/admin/activities/${ACTIVITY_ID}/rewards`) {
-        return json(overview())
-      }
-      if (url === `/api/admin/activities/${ACTIVITY_ID}/checkins`) {
-        return json(checkinList([checkin(verified ? { verifiedAt: '2026-12-01T03:00:00.000Z' } : {})]))
-      }
-      if (
-        url === `/api/admin/activities/${ACTIVITY_ID}/checkins/${CHECKIN_ID}/verify` &&
-        init?.method === 'POST'
-      ) {
-        verified = true
-        return json(checkin({ verifiedAt: '2026-12-01T03:00:00.000Z' }))
-      }
+      if (url === `/api/admin/activities/${ACTIVITY_ID}/rewards`) return json(overview())
+      if (url === `/api/admin/activities/${ACTIVITY_ID}/checkins`) return json(checkinList([checkin()]))
       throw new Error(`unexpected fetch: ${url}`)
     })
-
     renderPage(ADMIN_SESSION)
-    const verifyButton = await screen.findByRole('button', { name: /核\s*验/ })
-    // The click starts an async request; flush it inside act so the resulting
-    // state update is not lost when the assertion below resolves first.
-    await act(async () => {
-      verifyButton.click()
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-
-    await waitFor(() => {
-      const post = calls.find((call) => call.url.endsWith('/verify'))
-      expect(post).toBeTruthy()
-      const headers = post?.init?.headers as Record<string, string> | undefined
-      expect(headers?.['x-csrf-token']).toBe(CSRF_TOKEN)
-    })
-    // The list is re-read from the server after the write, not patched locally.
-    await waitFor(() => {
-      const reads = calls.filter(
-        (call) => call.url === `/api/admin/activities/${ACTIVITY_ID}/checkins`,
-      )
-      expect(reads.length).toBeGreaterThan(1)
-    })
+    expect(await screen.findByText('张阿姨')).toBeTruthy()
+    expect(screen.getByText('已签到')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /核\s*验/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /撤\s*销/ })).toBeTruthy()
+    expect(calls.some(call => call.url.endsWith('/verify'))).toBe(false)
   })
 
   it('shows the server reason when a revoke is rejected', async () => {

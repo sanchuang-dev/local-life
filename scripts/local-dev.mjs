@@ -42,7 +42,7 @@ const apiEnvironmentKeys = [
   // values leak into the local subprocess, even though the API now ignores them.
   'COOKIE_DOMAIN', 'WECHAT_APP_ID', 'WECHAT_APP_SECRET', 'WECHAT_REDIRECT_URI',
   'WECHAT_CONFIG_MASTER_KEY', 'WECHAT_CONFIG_MASTER_KEY_FILE', 'WECHAT_CONFIG_KEY_ID',
-  'WEB_BASE_URL', 'TRUSTED_ORIGINS', 'AUTH_DEV_ENABLED', 'PAYMENT_MOCK_ENABLED',
+  'WEB_BASE_URL', 'TRUSTED_ORIGINS', 'AUTH_DEV_ENABLED', 'PAYMENT_MOCK_ENABLED', 'ORDER_EXPIRY_ENABLED',
 ]
 
 export function assertLocalConfig(source) {

@@ -8,7 +8,7 @@ import { z } from 'zod'
  * - 一场活动 / 一类礼品 / 一次核销：one activity has at most one prize kind, one
  *   stock row per frozen rule version, and one credential per granted prize.
  * - 奖励资格来自「冻结快照 + 3 人 3 签到」：eligibility is computed from the
- *   immutable rule snapshot and the verified check-in rows, never from mutable
+ *   immutable rule snapshot and the valid check-in rows, never from mutable
  *   activity columns.
  * - 核销凭据只以哈希落库，明文只在签发响应里出现一次。
  *
@@ -31,7 +31,7 @@ export const REWARD_ROUTES = {
   checkin: '/activities/:activityId/checkin',
   /** Staff: list the check-ins of one activity. */
   adminCheckins: '/admin/activities/:activityId/checkins',
-  /** Staff: verify an on-site check-in (only verified check-ins count). */
+  /** Staff: optionally record historical on-site verification. */
   adminCheckinVerify: '/admin/activities/:activityId/checkins/:checkinId/verify',
   /** Staff: revoke a check-in that turned out to be invalid. */
   adminCheckinRevoke: '/admin/activities/:activityId/checkins/:checkinId/revoke',
@@ -49,6 +49,8 @@ export const REWARD_ROUTES = {
   adminGrantDisputes: '/admin/activities/:activityId/rewards/grants/:grantId/disputes',
   /** Staff: redeem a credential code exactly once. */
   redeem: '/rewards/redeem',
+  /** Staff: check the code and inspect the prize before confirming delivery. */
+  redeemPreview: '/rewards/redeem/preview',
 } as const
 
 /* -------------------------------------------------------------------------- */
@@ -156,9 +158,8 @@ export const rewardRecipientRoleSchema = z.enum(['leader', 'member'])
 export type RewardRecipientRole = z.infer<typeof rewardRecipientRoleSchema>
 
 /**
- * One real check-in. Only `status = valid` AND `verifiedAt != null` counts
- * towards the three-check-in requirement, so a self-reported check-in can never
- * unlock a prize on its own.
+ * An effective check-in has status `valid`. Staff verification is optional
+ * historical evidence, not a prerequisite for online participation.
  */
 export const activityCheckinSchema = z
   .strictObject({
@@ -265,6 +266,7 @@ export const adminActivityCheckinListSchema = z
     counts: z.strictObject({
       valid: count,
       verified: count,
+      /** Legacy field: valid records without historical staff verification, not a work queue. */
       pendingVerification: count,
       revoked: count,
     }),
@@ -568,6 +570,18 @@ export const rewardRedeemRequestSchema = z.strictObject({
 
 export type RewardRedeemRequest = z.infer<typeof rewardRedeemRequestSchema>
 
+export const rewardRedeemPreviewRequestSchema = z.strictObject({ code: credentialCodeSchema })
+export const rewardRedeemPreviewSchema = z.strictObject({
+  activityId: z.string().uuid(),
+  teamId: z.string().uuid(),
+  prizeName: z.string().min(1),
+  quantity: z.number().int().positive(),
+  recipientDisplayName: z.string().nullable(),
+  maskedCode: z.string().regex(/^\*{6}[0-9A-HJKMNP-TV-Z]{4}$/),
+  expiresAt: isoTimestamp,
+})
+export type RewardRedeemPreview = z.infer<typeof rewardRedeemPreviewSchema>
+
 export const rewardRedeemResponseSchema = z.strictObject({
   /** `true` only for the call that performed the one-time redemption. */
   redeemed: z.boolean(),
@@ -816,6 +830,7 @@ export const adminActivityRewardOverviewSchema = z
     counts: z.strictObject({
       checkinsValid: count,
       checkinsVerified: count,
+      /** Legacy count of valid records without a staff verification stamp. */
       checkinsPendingVerification: count,
       checkinsRevoked: count,
       grantsTotal: count,

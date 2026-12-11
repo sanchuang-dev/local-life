@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
 import {
   API_ERROR_CODES,
   activityCheckinSchema,
@@ -32,6 +32,7 @@ import {
   type RewardEventKind,
   type RewardGrantStatus,
   type RewardRedeemResponse,
+  type RewardRedeemPreview,
   type TeamRewardState,
 } from '@sanchuang-dev/local-life-contracts'
 import type { AppDatabase } from '../db/client.js'
@@ -77,8 +78,8 @@ import {
  * 2. **One resident, one valid check-in per activity** (partial unique index
  *    `WHERE status='valid'`). A revoked check-in stays as history and stops
  *    counting; re-checking-in afterwards is allowed.
- * 3. **Eligibility = 3 seats + 3 verified check-ins of the current members.**
- *    A self-reported check-in never counts; only `valid AND verified_at` does.
+ * 3. **Eligibility = 3 seats + 3 valid check-ins of the current members.**
+ *    CHK-01: staff verification is optional historical evidence, not eligibility.
  * 4. **One grant per (activity, rule version, team)** (unique index). The
  *    quantity is `prizeQuantityPerTeam` for the *team*, never one prize per
  *    member.
@@ -859,14 +860,10 @@ function loadTeamContext(
     .where(eq(activityParticipations.teamId, team.id))
     .all()
 
-  // Only verified, still-valid check-ins of the team's *current* members count,
-  // so a revoked check-in or a departed member cannot keep a team qualified.
+  // Count only valid check-ins of current members; the unique activity/user
+  // index prevents duplicate participation credit. Staff verification is not
+  // proof required for online participation (CHK-01).
   const memberUserIds = seats.map((seat) => seat.userId)
-  // Membership is enforced by the `where` clause above (activity + team +
-  // valid + verified); the seats are only consulted so an empty team counts as
-  // zero. A previous `filter((row) => memberUserIds.includes(row.id) === false)`
-  // compared a check-in row id against user ids, so it was always true and
-  // filtered nothing — removed to stop it looking like a real guard.
   const checkinsValid = memberUserIds.length
     ? executor
         .select({ id: activityCheckins.id })
@@ -876,7 +873,7 @@ function loadTeamContext(
             eq(activityCheckins.activityId, activityId),
             eq(activityCheckins.teamId, team.id),
             eq(activityCheckins.status, 'valid'),
-            sql`${activityCheckins.verifiedAt} IS NOT NULL`,
+            inArray(activityCheckins.userId, memberUserIds),
           ),
         )
         .all().length
@@ -979,7 +976,7 @@ export function getCheckinState(
     available: reason === null,
     unavailableReason: reason,
     checkin: existing ? buildCheckin(existing) : null,
-    countsForReward: existing ? existing.verifiedAt !== null : false,
+    countsForReward: existing !== undefined,
   })
 }
 
@@ -1038,8 +1035,8 @@ export interface RecordCheckinInput {
   /**
    * Staff recording the check-in on site, or `null` for the resident's own
    * self-reported check-in. A staff-recorded check-in is verified immediately
-   * (the staff member is physically present); a self-reported one stays
-   * unverified and does not count towards a reward until `verifyCheckin` runs.
+   * (the staff member is physically present). Self check-ins count immediately
+   * without pretending staff verified the resident's presence.
    */
   operator?: RewardStaffActor | null
   note?: string
@@ -1204,7 +1201,7 @@ function readCheckinState(
     available: reason === null,
     unavailableReason: reason,
     checkin: existing ? buildCheckin(existing) : null,
-    countsForReward: existing ? existing.verifiedAt !== null : false,
+    countsForReward: existing !== undefined,
   })
 }
 
@@ -1362,7 +1359,7 @@ export interface RevokeCheckinConsequence {
  * `checked_in_at`, `verified_at` and team attribution, and gains the revocation
  * stamp required by migration 0006.
  *
- * If the revocation drops the team below three verified check-ins, the already
+ * If the revocation drops the team below three valid check-ins, the already
  * issued grant must not silently stay valid:
  * - an **unredeemed** grant is revoked and its stock/budget claim is released;
  * - an **already redeemed** grant becomes `disputed` via an appended
@@ -1481,8 +1478,8 @@ function applyRevocationConsequence(
   if (frozen === null) return { grantId: null, revoked: false, disputed: false }
 
   const team = loadTeamContext(tx, activity.id, checkin.userId)
-  const teamId = team?.teamId ?? checkin.teamId
-  if (team && team.checkinsValid >= CHECKINS_REQUIRED) {
+  const teamId = checkin.teamId
+  if (team?.teamId === teamId && team.seatsFilled === SEATS_REQUIRED && team.checkinsValid >= CHECKINS_REQUIRED) {
     return { grantId: null, revoked: false, disputed: false }
   }
 
@@ -1782,7 +1779,7 @@ export interface ClaimTeamRewardInput {
  *
  * Everything happens inside ONE `BEGIN IMMEDIATE` transaction, in this order:
  * 1. resolve the frozen plan (no plan -> `reward_unavailable`, never a fallback);
- * 2. verify 3 seats and 3 verified check-ins of the current members;
+ * 2. require 3 seats and 3 valid check-ins of the current members;
  * 3. honour `claimRecipient` and bind the recipient on the first claim only;
  * 4. conditionally occupy stock + budget with `changes() === 1`;
  * 5. insert the grant and mint the credential.
@@ -2244,6 +2241,40 @@ export interface RedeemCredentialInput {
   code: string
   note?: string
   now?: Date
+}
+
+/** Read-only confirmation data. The existing redemption transaction is still
+ * the sole authority to consume a code and rechecks scope, expiry and status. */
+export function previewRewardRedemption(
+  db: AppDatabase,
+  actor: RewardStaffActor,
+  input: RedeemCredentialInput,
+): RewardRedeemPreview {
+  const now = input.now ?? new Date()
+  const parsed = credentialCodeSchema.safeParse(input.code)
+  if (!parsed.success) throw new RewardError(400, API_ERROR_CODES.invalidRequest, 'code_invalid', '核销码格式不正确')
+  const row = db.select(credentialSelection()).from(activityRewardCodes)
+    .where(eq(activityRewardCodes.codeHash, hashCredentialCode(parsed.data))).get()
+  if (!row) throw new RewardError(404, API_ERROR_CODES.redemptionCodeInvalid, 'code_invalid', '核销码无效')
+  const activity = requireActivity(db, row.activityId)
+  requireStaffScope(db, actor, activity.communityId, activity.id, now)
+  if (row.status === 'redeemed') throw new RewardError(409, API_ERROR_CODES.rewardAlreadyRedeemed, 'reward_already_redeemed', '该核销码已被核销')
+  if (row.status === 'expired') throw new RewardError(400, API_ERROR_CODES.redemptionCodeExpired, 'code_expired', '核销码已过期')
+  if (row.status !== 'active') throw new RewardError(404, API_ERROR_CODES.redemptionCodeInvalid, 'code_invalid', '核销码已失效')
+  const lifecycle = lifecycleBlockReason(activity, now)
+  if (lifecycle !== null) throw new RewardError(409, API_ERROR_CODES.rewardUnavailable, lifecycle, '活动已暂停或结束，无法核销')
+  if (row.expiresAt.getTime() <= now.getTime()) throw new RewardError(400, API_ERROR_CODES.redemptionCodeExpired, 'code_expired', '核销码已过期')
+  const grant = selectGrant(db, row.grantId)
+  if (!grant || grant.status !== 'granted') throw new RewardError(409, API_ERROR_CODES.conflict, 'not_eligible', '奖励已失效，无法核销')
+  return {
+    activityId: activity.id,
+    teamId: grant.teamId,
+    prizeName: grant.prizeName,
+    quantity: grant.quantity,
+    recipientDisplayName: grant.recipientDisplayName,
+    maskedCode: maskCredentialCode(row.codeSuffix),
+    expiresAt: iso(row.expiresAt),
+  }
 }
 
 /**

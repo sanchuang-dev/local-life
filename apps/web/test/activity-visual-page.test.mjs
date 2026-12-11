@@ -114,3 +114,9 @@ test('both invitation entries label WeChat card sharing and preserve native menu
     assert.ok(source.includes('微信卡片初始化失败，请长按海报或复制链接。'))
   }
 })
+
+
+test('successful self check-in refreshes team reward qualification from the server', () => {
+  const rewardHook = read('src/hooks/useRewardProgress.ts')
+  assert.match(rewardHook, /await recordCheckin\(csrfToken, activityId\)[\s\S]*?applyCheckin\(next\)[\s\S]*?refresh\(\)[\s\S]*?return \{ ok: true \}/)
+})

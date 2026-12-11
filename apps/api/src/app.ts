@@ -35,6 +35,7 @@ import {
   type HealthResponse,
 } from '@sanchuang-dev/local-life-contracts'
 import type { ApiConfig } from './config.js'
+import { resolvePromotionEntry } from './promotion-entry.js'
 import { createDatabase, type AppDatabase } from './db/client.js'
 import {
   auditLogs,
@@ -66,6 +67,7 @@ import type { SmsSender } from './auth/phone.js'
 import { logEvent } from './log.js'
 import { registerActivityRoutes } from './activities/routes.js'
 import { listPublicCommunities } from './communities/discovery.js'
+import { registerCommunityOperatorContactRoutes } from './communities/operator-contact-routes.js'
 import { resolvePublicActivityCommunityId } from './activities/service.js'
 import { registerCrmRoutes } from './crm/routes.js'
 import { registerLocalCatalogRoutes } from './local/routes.js'
@@ -530,6 +532,16 @@ export function createApp(options: AppOptions = {}): Hono<AppBindings> {
       timestamp: new Date().toISOString(),
     }
     return c.json(healthResponseSchema.parse(payload))
+  })
+
+  app.get(API_ROUTES.adminPromotionEntry, (c) => {
+    c.header('Cache-Control', 'private, no-store')
+    const session = c.get('authSession')
+    if (!session?.staff) return fail(c, 401, API_ERROR_CODES.unauthorized, '请先登录管理后台')
+    if (!['admin', 'operator'].includes(session.staff.role)) return fail(c, 403, API_ERROR_CODES.forbidden, '当前账户没有推广权限')
+    const entry = resolvePromotionEntry(config)
+    if (!entry) return fail(c, 503, API_ERROR_CODES.notConfigured, '居民首页地址未正确配置')
+    return c.json(entry)
   })
 
   app.get('/auth/methods', (c) => {
@@ -2017,6 +2029,14 @@ export function createApp(options: AppOptions = {}): Hono<AppBindings> {
   })
 
   registerResidentCommunityRoutes(app, {
+    db,
+    config,
+    fail,
+    validCsrf,
+    bodySchemaError,
+  })
+
+  registerCommunityOperatorContactRoutes(app, {
     db,
     config,
     fail,

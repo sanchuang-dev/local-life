@@ -302,6 +302,13 @@
       "when": 1795491000000,
       "tag": "0042_activity_visual_config",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796893200000,
+      "tag": "0043_community_operator_contact",
+      "breakpoints": true
     }
   ]
 }

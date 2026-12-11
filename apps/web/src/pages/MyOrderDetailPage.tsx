@@ -1,15 +1,17 @@
+import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { AlertTriangle, ClipboardList, Clock, RefreshCw } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Clock, RefreshCw, Package, Store, ChevronDown } from 'lucide-react'
 import type { LocalOrderDetail, LocalOrderEvent } from '@sanchuang-dev/local-life-contracts'
-import { PageHeader } from '../components/PageHeader'
 import {
   formatLocalDateTime,
   formatLocalPriceCents,
   localOrderStatusLabels,
 } from '../components/life/localOrderLabels'
 import { describeOrderAttribution } from '../components/life/localOrderAttribution'
-import { localOrderAmountLines, shortCouponId } from '../components/life/localOrderCoupon'
+import { localOrderAmountLines } from '../components/life/localOrderCoupon'
 import { LocalOrderPaymentPanel } from '../components/life/LocalOrderPaymentPanel'
+import { LocalOrderCancelPanel } from '../components/life/LocalOrderCancelPanel'
+import { createOrderActionLock, type OrderAction, type OrderActionGate } from '../components/life/orderActionGate'
 import { localOrderPaymentDisplay } from '../components/life/localOrderPayment'
 import { useBackTarget } from '../hooks/useBackTarget'
 import { useMyLocalOrder } from '../hooks/useLocalOrders'
@@ -25,156 +27,76 @@ const eventLabels: Record<LocalOrderEvent['event'], string> = {
   'order.online_completed': '在线交易完成',
 }
 
-function StatusPill({ order }: { order: LocalOrderDetail }) {
-  const display = localOrderPaymentDisplay(order)
-  const tone = display.tone
-  const classes = {
-    mint: 'bg-[#e8f6f0] text-[#388b77]',
-    amber: 'bg-[#fff3e6] text-[#a96b2f]',
-    rose: 'bg-rose-50 text-rose-600',
-    slate: 'bg-slate-100 text-slate-500',
-    teal: 'bg-teal-50 text-teal-700',
-  }[tone]
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-[11px] font-semibold ${classes}`}
-    >
-      {display.label}
-    </span>
-  )
-}
-
 function OrderDetailBody({
-  order,
-  refreshOrder,
+  order, refreshOrder, applyOrder, actionGate,
 }: {
   order: LocalOrderDetail
   refreshOrder: (signal?: AbortSignal) => Promise<LocalOrderDetail | null>
+  applyOrder: (order: LocalOrderDetail) => void
+  actionGate: OrderActionGate
 }) {
   const display = localOrderPaymentDisplay(order)
-  const facts = [
-    { label: '商品', value: order.snapshot.productName },
-    { label: '单价', value: formatLocalPriceCents(order.snapshot.unitPriceCents) },
-    { label: '数量', value: `${order.snapshot.quantity} 件` },
-    ...localOrderAmountLines(order.snapshot, {
-      completed: order.status === 'online_completed',
-    }).map((line) => ({
-      label: line.label,
-      value: line.text,
-    })),
-    {
-      label: '消费券',
-      value: order.snapshot.couponId
-        ? `已绑定 · ${shortCouponId(order.snapshot.couponId)}`
-        : '未使用',
-    },
-    { label: '社区', value: order.community.name },
-    { label: '登记时间', value: formatLocalDateTime(order.createdAt) },
-    { label: '最后更新', value: formatLocalDateTime(order.updatedAt) },
-    {
-      label: '登记方式',
-      value: order.recordSource === 'resident' ? '居民自助登记' : '工作人员代录',
-    },
-    { label: '来源活动', value: order.sourceActivity?.title ?? '—' },
-    { label: '消费团归属', value: describeOrderAttribution(order) },
-  ]
-
+  const [actionContainer, setActionContainer] = useState<HTMLDivElement | null>(null)
+  const completed = order.status === 'online_completed'
+  const terminal = order.status === 'cancelled' || order.status === 'rejected'
+  const amountLines = localOrderAmountLines(order.snapshot, { completed })
+  const amount = amountLines[2]!
+  const label = completed ? '实付金额' : terminal ? '订单金额' : '应付金额'
+  const description = display.kind === 'completed' ? display.description
+    : display.kind === 'pending' ? '订单尚未支付。'
+    : display.kind === 'confirming' ? display.description
+    : order.status === 'cancelled' ? '这笔订单已取消。'
+    : display.description
+  const details = [
+    { label: '订单编号', value: order.id },
+    { label: '下单时间', value: formatLocalDateTime(order.createdAt) },
+    { label: '来源活动', value: order.sourceActivity?.title },
+    { label: '消费团', value: order.sourceActivity ? describeOrderAttribution(order) : null },
+    { label: '订单备注', value: order.note },
+  ].filter((row) => row.value)
   return (
     <>
-      <section className="mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[15px] font-semibold text-slate-800">订单状态</h2>
-          <StatusPill order={order} />
+      <section className="rounded-2xl bg-[#116d63] px-5 py-5 text-white">
+        <p className="text-[23px] font-semibold tracking-tight">{display.label}</p>
+        <p className="mt-1 text-[13px] leading-5 text-white/85">{description}</p>
+        {order.statusNote && <p className="mt-2 break-words text-xs leading-5 text-white/80">{order.statusNote}</p>}
+      </section>
+      <section className="mt-3 rounded-2xl bg-white px-4 py-4">
+        <div className="flex items-center gap-2 text-[14px] font-semibold text-slate-800">
+          <Store size={17} className="text-[#116d63]" aria-hidden="true" />{order.community.name}
         </div>
-        {display.kind === 'manual' ? (
-          <p className="mt-2 break-words text-[12px] leading-5 text-slate-500">{display.description}</p>
-        ) : null}
-        {order.statusNote ? (
-          <p className="mt-2 break-words rounded-xl bg-[#fff7ec] px-3 py-2 text-[11px] leading-5 text-[#8a6132]">
-            处理备注：{order.statusNote}
-          </p>
-        ) : null}
-        <p className="mt-2 text-[11px] leading-5 text-slate-400">
-          订单编号 {order.id.slice(0, 8)}…
-        </p>
-      </section>
-
-      <LocalOrderPaymentPanel order={order} onRefresh={refreshOrder} />
-
-      <section className="mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-        <h2 className="text-[15px] font-semibold text-slate-800">商品明细</h2>
-        <dl className="mt-2 divide-y divide-slate-100 border-t border-slate-100">
-          {facts.map(({ label, value }) => (
-            <div key={label} className="flex items-start justify-between gap-3 py-2.5">
-              <dt className="shrink-0 text-[12px] text-slate-400">{label}</dt>
-              <dd className="min-w-0 break-words text-right text-[12px] font-medium leading-5 text-slate-600">
-                {value}
-              </dd>
-            </div>
-          ))}
+        <div className="mt-4 flex gap-3">
+          <div className="grid size-[76px] shrink-0 place-items-center rounded-xl bg-[#eef5f1] text-[#7ba99b]"><Package size={32} strokeWidth={1.5} aria-hidden="true" /></div>
+          <div className="min-w-0 flex-1">
+            <h2 className="break-words text-[15px] font-semibold leading-6 text-slate-900">{order.snapshot.productName}</h2>
+            <p className="mt-1 text-xs text-slate-400">数量 × {order.snapshot.quantity}</p>
+            <p className="mt-2 text-[17px] font-semibold tabular-nums text-slate-900">{formatLocalPriceCents(order.snapshot.unitPriceCents)}</p>
+          </div>
+        </div>
+        <dl className="mt-4 space-y-3 border-t border-slate-100 pt-4 text-[13px]">
+          {amountLines.slice(0, 2).map(line => <div key={line.label} className="flex justify-between gap-3"><dt className="text-slate-500">{line.label === '券抵扣' ? '消费券优惠' : '商品金额'}</dt><dd className={line.cents && line.label === '券抵扣' ? 'text-rose-600' : 'text-slate-700'}>{line.text}</dd></div>)}
+          <div className="flex items-baseline justify-end gap-2 border-t border-slate-100 pt-3"><dt className="text-sm text-slate-600">{label}</dt><dd className="text-[24px] font-bold tabular-nums text-[#116d63]">{amount.text}</dd></div>
         </dl>
-        {order.note ? (
-          <p className="mt-2 break-words rounded-xl bg-slate-50 px-3 py-2.5 text-[12px] leading-5 text-slate-500">
-            我的备注：{order.note}
-          </p>
-        ) : null}
       </section>
-
-      {order.verification ? (
-        <section className="mt-4 rounded-2xl border border-teal-200/70 bg-[#eef7f2] p-4">
-          <h2 className="text-[15px] font-semibold text-[#225c4c]">运营人工核验</h2>
-          <dl className="mt-2 space-y-1.5 text-[12px] leading-5 text-[#52786c]">
-            <div className="flex items-start justify-between gap-3">
-              <dt className="shrink-0">核验人</dt>
-              <dd className="min-w-0 break-words text-right font-medium">
-                {order.verification.verifiedBy?.displayName ?? '运营人员'}
-              </dd>
-            </div>
-            <div className="flex items-start justify-between gap-3">
-              <dt className="shrink-0">核验时间</dt>
-              <dd className="text-right font-medium">
-                {formatLocalDateTime(order.verification.verifiedAt)}
-              </dd>
-            </div>
-            <div className="flex items-start justify-between gap-3">
-              <dt className="shrink-0">核验备注</dt>
-              <dd className="min-w-0 break-words text-right font-medium">
-                {order.verification.note}
-              </dd>
-            </div>
-          </dl>
-          <p className="mt-2 text-[11px] leading-5 text-[#52786c]">
-            核验通过不代表已付款。
-          </p>
-        </section>
-      ) : null}
-
-      <section className="mt-4 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-        <h2 className="text-[15px] font-semibold text-slate-800">处理时间线</h2>
-        <ol className="mt-2.5">
-          {order.events.map((event) => (
-            <li key={event.id} className="relative pb-4 pl-4 last:pb-0">
-              <span
-                className="absolute -left-[5px] top-1.5 h-2.5 w-2.5 rounded-full bg-teal-500 ring-2 ring-white"
-                aria-hidden="true"
-              />
-              <p className="text-[12px] font-semibold text-slate-700">
-                {eventLabels[event.event]}
-              </p>
-              <p className="mt-0.5 text-[10px] text-slate-400">
-                {formatLocalDateTime(event.createdAt)}
-                {event.toStatus ? ` · ${localOrderStatusLabels[event.toStatus]}` : ''}
-                {event.actor?.displayName ? ` · ${event.actor.displayName}` : ''}
-              </p>
-              {event.note ? (
-                <p className="mt-1 break-words text-[11px] leading-5 text-slate-500">
-                  {event.note}
-                </p>
-              ) : null}
-            </li>
-          ))}
-        </ol>
+      <LocalOrderPaymentPanel order={order} onRefresh={refreshOrder} actionGate={actionGate} commerce actionContainer={actionContainer} />
+      <section className="mt-3 rounded-2xl bg-white p-4">
+        <h2 className="text-sm font-semibold text-slate-800">订单信息</h2>
+        <dl className="mt-3 space-y-3">
+          {details.map(row => <div key={row.label} className="flex items-start justify-between gap-3 text-xs leading-5"><dt className="shrink-0 text-slate-400">{row.label}</dt><dd className="min-w-0 break-all text-right text-slate-600">{row.value}</dd></div>)}
+        </dl>
+        {order.verification && <p className="mt-3 text-xs leading-5 text-slate-500">工作人员已核验订单信息，不代表已付款。{order.verification.note}</p>}
+        {order.events.length > 0 && <details className="mt-4 border-t border-slate-100 pt-3">
+          <summary className="flex cursor-pointer list-none items-center justify-between text-xs text-slate-500">订单记录<ChevronDown size={15} aria-hidden="true" /></summary>
+          <ol className="mt-3 space-y-3">{order.events.map(event => <li key={event.id} className="text-xs leading-5 text-slate-500"><p className="font-medium text-slate-700">{event.toStatus ? localOrderStatusLabels[event.toStatus] : eventLabels[event.event]}</p><p>{formatLocalDateTime(event.createdAt)}</p>{event.note && <p className="break-words">{event.note}</p>}</li>)}</ol>
+        </details>}
       </section>
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-100 bg-white pb-[max(env(safe-area-inset-bottom),8px)] shadow-[0_-4px_16px_rgba(0,0,0,0.04)]">
+        <div className="mx-auto flex min-h-[64px] max-w-[720px] items-center justify-end gap-2 px-4 py-2">
+          <LocalOrderCancelPanel key={order.id} order={order} onRefresh={refreshOrder} onCancelled={applyOrder} actionGate={actionGate} />
+          <div ref={setActionContainer} className="flex min-w-0 items-center gap-2 empty:hidden" />
+          {order.cancellationAllowed !== true && <Link to="/life" className="shrink-0 rounded-full border border-[#116d63] px-4 py-3 text-[14px] font-medium text-[#116d63]">继续逛逛</Link>}
+        </div>
+      </div>
     </>
   )
 }
@@ -182,29 +104,43 @@ function OrderDetailBody({
 /**
  * `/me/orders/:localOrderId` — one of the resident's own orders.
  *
- * Read-only on purpose: the contract has no resident cancel or edit route, so
- * this page offers none. A 404 (including another resident's order) is shown as
- * "订单不存在或无权查看" instead of implying the order might exist elsewhere.
+ * Read-only facts plus two server-derived actions: the payment panel and the
+ * ORD-01 cancellation panel. The cancel entrance appears only when the API says
+ * the order is still cancellable; the action itself settles any live payment
+ * intent before the order becomes cancelled. A 404 (including another resident's
+ * order) is shown as "订单不存在或无权查看" instead of implying the order might
+ * exist elsewhere.
  */
 export function MyOrderDetailPage() {
   const { localOrderId } = useParams()
   const { backTo, backLabel } = useBackTarget('/me/orders', '返回我的订单')
   const auth = useResidentAuth()
-  const { state, reload, refreshNow } = useMyLocalOrder({
+  const { state, reload, refreshNow, applyOrder } = useMyLocalOrder({
     orderId: localOrderId ?? null,
     sessionKey: auth.session?.user.id ?? null,
     authLoading: auth.loading,
   })
+  const actionLock = useRef(createOrderActionLock())
+  const [active, setActive] = useState<OrderAction | null>(null)
+  const actionGate: OrderActionGate = {
+    active,
+    acquire(action) {
+      if (!actionLock.current.acquire(action)) return false
+      setActive(action)
+      return true
+    },
+    release(action) {
+      if (actionLock.current.release(action)) setActive(null)
+    },
+  }
 
   return (
-    <div className="px-4 pb-7 pt-3">
-      <PageHeader
-        backTo={backTo}
-        backLabel={backLabel}
-        icon={ClipboardList}
-        title="订单详情"
-        subtitle="本地商品"
-      />
+    <div className="px-3 pb-24 pt-2">
+      <header className="relative mb-3 flex min-h-[44px] items-center justify-center">
+        <Link to={backTo} aria-label={backLabel} className="absolute left-0 grid size-11 place-items-center text-slate-700"><ArrowLeft size={21} aria-hidden="true" /></Link>
+        <h1 className="text-base font-semibold text-slate-900">订单详情</h1>
+        {state.status === 'ready' && <button type="button" aria-label="刷新订单" onClick={reload} disabled={active !== null} className="absolute right-0 grid size-11 place-items-center text-slate-500 disabled:opacity-50"><RefreshCw size={17} aria-hidden="true" /></button>}
+      </header>
 
       {state.status === 'loading' ? (
         <p
@@ -267,26 +203,7 @@ export function MyOrderDetailPage() {
       ) : null}
 
       {state.status === 'ready' ? (
-        <>
-          <OrderDetailBody order={state.order} refreshOrder={refreshNow} />
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={reload}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-4 text-[13px] font-semibold text-slate-600"
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-              刷新状态
-            </button>
-            <Link
-              to="/life"
-              state={{ from: backTo }}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl bg-teal-700 px-4 text-[13px] font-semibold text-white"
-            >
-              继续逛惠生活
-            </Link>
-          </div>
-        </>
+        <OrderDetailBody key={state.order.id} order={state.order} refreshOrder={refreshNow} applyOrder={applyOrder} actionGate={actionGate} />
       ) : null}
     </div>
   )

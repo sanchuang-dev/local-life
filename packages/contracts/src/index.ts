@@ -4,6 +4,7 @@ import { activityRewardPlanSchema } from './rewards.js'
 import { publicPurchaseRewardSchema, purchaseRewardPlanSchema } from './purchase-reward.js'
 import { activityStatusSchema, authCommunitySchema, staffRoleSchema } from './identity.js'
 import { ledgerEvidenceKindSchema } from './ledger.js'
+import { REMOTE_IMAGE_URL_MAX_LENGTH, remoteHttpImageUrlSchema } from './media.js'
 import {
   paymentChannelSchema,
   paymentEventSourceSchema,
@@ -16,6 +17,7 @@ import {
 /** Route identifiers shared by the API and every client that calls it. */
 export const API_ROUTES = {
   health: '/healthz',
+  adminPromotionEntry: '/admin/promotion-entry',
   authMethods: '/auth/methods',
   authCsrf: '/auth/csrf',
   authSession: '/auth/session',
@@ -193,6 +195,13 @@ export const healthResponseSchema = z.object({
 })
 
 export type HealthResponse = z.infer<typeof healthResponseSchema>
+
+/** Only the configured public H5 home, never credentials or attribution. */
+export const promotionEntrySchema = z.object({
+  url: z.string().url().regex(/^https?:\/\/[^/?#@\s]+(?:\/[^?#\s]*)?\/$|^https?:\/\/[^/?#@\s]+\/$/),
+  environment: z.enum(['production', 'mvp', 'local', 'other']),
+})
+export type PromotionEntry = z.infer<typeof promotionEntrySchema>
 
 /** The H5 supplies its *current* absolute URL; the server pins the origin. */
 export const wechatJsSdkSignatureRequestSchema = z.strictObject({
@@ -812,36 +821,15 @@ export type ActivityThemeKey = z.infer<typeof activityThemeKeySchema>
 /** Historical/default theme; matches the pre-#309 activity page styling. */
 export const DEFAULT_ACTIVITY_THEME_KEY: ActivityThemeKey = 'community-green'
 
-export const ACTIVITY_VISUAL_IMAGE_URL_MAX_LENGTH = 2048
+export const ACTIVITY_VISUAL_IMAGE_URL_MAX_LENGTH = REMOTE_IMAGE_URL_MAX_LENGTH
 export const ACTIVITY_PROMO_TITLE_MAX_LENGTH = 40
 export const ACTIVITY_PROMO_SUBTITLE_MAX_LENGTH = 80
 
 /**
- * Absolute http(s) URL with a non-empty host. Implemented as an anchored regex
- * (rather than `new URL`) because this package is also type-checked without the
- * DOM/Node `URL` global. Anything that is not http(s) — notably `javascript:`
- * and `data:` — cannot match.
+ * A promotional image is an absolute, remote http(s) URL only (shared media
+ * boundary). The admin form accepts a URL because there is no upload pipeline.
  */
-const HTTP_IMAGE_URL_PATTERN = /^https?:\/\/[^\s/?#]+(?:[/?#][^\s]*)?$/iu
-
-/**
- * A promotional image is an absolute, remote http(s) URL only.
- *
- * The admin form accepts a URL because there is no upload pipeline yet; that
- * makes `javascript:`/`data:` payloads the main injection risk. Rejecting
- * anything that does not match an absolute http(s) URL keeps both the H5
- * `<img src>` and the WeChat JS-SDK `imgUrl` on a scheme the browser will not
- * execute.
- */
-export const activityVisualImageUrlSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(ACTIVITY_VISUAL_IMAGE_URL_MAX_LENGTH)
-  .refine(
-    (value) => HTTP_IMAGE_URL_PATTERN.test(value),
-    'image URL must be an absolute http(s) URL',
-  )
+export const activityVisualImageUrlSchema = remoteHttpImageUrlSchema
 
 /**
  * Read shape of the visual configuration.
@@ -1717,6 +1705,13 @@ export const LOCAL_ORDER_ROUTES = {
    */
   myZeroAmountCompletion: '/local-orders/:localOrderId/zero-amount-completion',
   /**
+   * Resident: cancel an order the server still considers unfinished (ORD-01).
+   * Ownership comes from the session; the server first settles any live payment
+   * intent through the trusted channel close/query path before it releases the
+   * order and its reserved coupon. Repeating the request is idempotent.
+   */
+  myCancel: '/local-orders/:localOrderId/cancel',
+  /**
    * Staff surface (all three roles, community-scoped). It exists separately from
    * `/admin/*` because `/admin/*` rejects grid workers by convention, while the
    * grid worker must be able to process orders for their assigned communities.
@@ -1885,7 +1880,9 @@ export const LOCAL_ORDER_STATUS_TRANSITIONS: Record<
 > = {
   registered: ['processing', 'cancelled', 'rejected', 'online_completed'],
   processing: ['pending_review', 'cancelled', 'rejected', 'online_completed'],
-  pending_review: ['verified', 'rejected', 'online_completed'],
+  // ORD-01: a resident may withdraw an order that is still awaiting the manual
+  // review call; the state machine offers the same transition to staff.
+  pending_review: ['verified', 'cancelled', 'rejected', 'online_completed'],
   verified: [],
   online_completed: [],
   cancelled: [],
@@ -1983,7 +1980,12 @@ export const localOrderPaymentSummarySchema = z.strictObject({
 })
 export type LocalOrderPaymentSummary = z.infer<typeof localOrderPaymentSummarySchema>
 
+export const localOrderCancellationReasonSchema = z.enum(['resident', 'expiry'])
+export const localOrderCancellationLabels = { resident: '主动取消', expiry: '到期取消' } as const
 export const localOrderSummarySchema = z.object({
+  cancellationReason: localOrderCancellationReasonSchema.nullable().optional(),
+  /** Due payment awaiting trusted resolution or the order cancellation commit. */
+  expiryPending: z.boolean().optional(),
   id: z.string().uuid(),
   community: authCommunitySchema,
   resident: crmUserRefSchema,
@@ -2014,7 +2016,7 @@ export const localOrderEventSchema = z.object({
   event: localOrderEventTypeSchema,
   fromStatus: localOrderStatusSchema.nullable(),
   toStatus: localOrderStatusSchema.nullable(),
-  /** Server-resolved actor; null only if the account was removed. */
+  /** Server-resolved actor; null for system actions or a removed account. */
   actor: crmUserRefSchema.nullable(),
   actorStaff: crmStaffRefSchema.nullable(),
   note: z.string().nullable(),
@@ -2155,6 +2157,13 @@ export const localOrderDetailSchema = localOrderSummarySchema
     /** Staff-only read projection of the server's manual payment boundary. */
     manualPaymentAllowed: z.boolean().optional(),
     /**
+     * ORD-01 resident read projection. True only for the owner when the order is
+     * still cancellable and every live payment intent (if any) belongs to a
+     * configured channel the server can close and verify. The cancel endpoint
+     * re-evaluates the same facts and never trusts this flag.
+     */
+    cancellationAllowed: z.boolean().optional(),
+    /**
      * Resident-supplied contact facts for the phone-verification workflow.
      * The list intentionally carries no phone; only this scoped detail payload
      * exposes the verified phone/address, and only to its owner or authorized staff.
@@ -2206,6 +2215,21 @@ export const localOrderDetailSchema = localOrderSummarySchema
     }
   })
 export type LocalOrderDetail = z.infer<typeof localOrderDetailSchema>
+
+/**
+ * ORD-01 resident cancellation result.
+ *
+ * `alreadyCancelled` only reports that the order was already in the terminal
+ * `cancelled` state when this request arrived (a retry, a staff cancellation, or
+ * a lost response). Both outcomes are a success: the order is cancelled and no
+ * second status change, coupon release or cash fact was written.
+ */
+export const localOrderCancelResponseSchema = z.strictObject({
+  cancelled: z.literal(true),
+  alreadyCancelled: z.boolean(),
+  order: localOrderDetailSchema,
+})
+export type LocalOrderCancelResponse = z.infer<typeof localOrderCancelResponseSchema>
 
 /* -------------------------------------------------------------------------- */
 /* R2 parked-outbox visibility and controlled recovery                        */
@@ -3077,6 +3101,8 @@ export * from './purchase-reward.js'
 export * from './ledger.js'
 export * from './user-directory.js'
 export * from './resident-community.js'
+export * from './operator-contact.js'
+export * from './media.js'
 export * from './resident-profile.js'
 export * from './draw.js'
 export * from './payments.js'

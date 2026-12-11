@@ -17,6 +17,8 @@ import {
   activityRewardGrantSchema,
   adminActivityCheckinListSchema,
   adminActivityRewardOverviewSchema,
+  rewardRedeemPreviewRequestSchema,
+  rewardRedeemPreviewSchema,
   rewardRedeemRequestSchema,
   rewardRedeemResponseSchema,
   teamRewardStateSchema,
@@ -35,6 +37,7 @@ import {
   getTeamRewardState,
   listActivityCheckins,
   recordCheckin,
+  previewRewardRedemption,
   redeemCredential,
   requireStaffActivityScope,
   revokeCheckin,
@@ -461,6 +464,20 @@ export function registerRewardRoutes(app: Hono<AppBindings>, deps: RewardRouteDe
    * must happen in the service layer after the hash lookup. A cross-community
    * attempt therefore still ends in 403 + audit, never in a silent success.
    */
+  app.post(REWARD_ROUTES.redeemPreview, async (c) => {
+    const guard = requireStaff(c)
+    if (guard instanceof Response) return guard
+    const csrfFailure = requireCsrf(c, guard.session)
+    if (csrfFailure) return csrfFailure
+    const body = bodySchemaError(await c.req.json().catch(() => null), rewardRedeemPreviewRequestSchema)
+    if (!body) return fail(c, 400, API_ERROR_CODES.invalidRequest, '核销码格式不正确')
+    try {
+      return c.json(rewardRedeemPreviewSchema.parse(previewRewardRedemption(db, actorOf(guard), body)))
+    } catch (error) {
+      return failWithRewardError(c, error)
+    }
+  })
+
   app.post(REWARD_ROUTES.redeem, async (c) => {
     const guard = requireStaff(c)
     if (guard instanceof Response) return guard

@@ -12,6 +12,7 @@ import {
   activityRewardGrantSchema,
   adminActivityCheckinListSchema,
   adminActivityRewardOverviewSchema,
+  rewardRedeemPreviewSchema,
   rewardRedeemResponseSchema,
   teamRewardStateSchema,
   type ActivityCheckinState,
@@ -508,7 +509,7 @@ function auditEvents(db: AppDatabase, event: string): number {
   return auditRows(db, event).length
 }
 
-/** Builds a 3-person team, three verified check-ins and one claimed credential. */
+/** Builds a 3-person team, three self check-ins and one claimed credential. */
 async function issuedCredential(
   fixture: Fixture,
   activityId: string,
@@ -518,7 +519,6 @@ async function issuedCredential(
   for (const resident of residents) {
     await selfCheckin(fixture.app, resident, activityId)
   }
-  await verifyAllCheckins(fixture.app, fixture.operator, activityId)
   const claim = await claimReward(fixture.app, residents[0]!, activityId)
   return { code: claim.code, grantId: claim.grant.id }
 }
@@ -609,7 +609,7 @@ test('a forged resident identity is rejected instead of ignored; CSRF and Origin
   assert.equal(list.items.length, 0)
 })
 
-test('resident self check-in is idempotent, unverified, and does not unlock the prize', async () => {
+test('resident self check-ins count immediately and unlock the prize without staff verification', async () => {
   const fixture = await createFixture()
   const activityId = await createActivity(fixture)
   const residents = await Promise.all(
@@ -622,7 +622,7 @@ test('resident self check-in is idempotent, unverified, and does not unlock the 
   assert.equal(first.unavailableReason, 'already_checked_in')
   assert.ok(first.checkin)
   assert.equal(first.checkin.verifiedAt, null, 'a self check-in is not verified')
-  assert.equal(first.countsForReward, false)
+  assert.equal(first.countsForReward, true)
 
   const second = await selfCheckin(fixture.app, residents[0]!, activityId)
   assert.equal(second.checkin?.id, first.checkin.id, 're-submitting must not create a second row')
@@ -640,26 +640,32 @@ test('resident self check-in is idempotent, unverified, and does not unlock the 
   assert.equal(rewardState.requirement.seatsFilled, 3)
   assert.equal(
     rewardState.requirement.checkinsValid,
-    0,
-    'an unverified self check-in must not count towards the three-check-in requirement',
+    1,
+    'effective self check-in counts without a staff stamp',
   )
   assert.equal(rewardState.eligible, false)
   assert.equal(rewardState.unavailableReason, 'checkin_incomplete')
   assert.equal(rewardState.grant, null)
 
-  // The other two members check in, then staff verifies all three: only then do
-  // the three verified check-ins become eligibility.
+  // No human verification on the ordinary path.
   await selfCheckin(fixture.app, residents[1]!, activityId)
+  const partial = teamRewardStateSchema.parse(await (await api(fixture.app, 'GET', `/activities/${activityId}/rewards`, { session: residents[0]! })).json())
+  assert.equal(partial.requirement.checkinsValid, 2)
+  assert.equal(partial.eligible, false)
+  const premature = await api(fixture.app, 'POST', `/activities/${activityId}/rewards/claim`, { session: residents[0]!, emptyBody: true })
+  await expectError(premature, 409, API_ERROR_CODES.rewardUnavailable, 'two sign-ins cannot claim')
   await selfCheckin(fixture.app, residents[2]!, activityId)
-  await verifyAllCheckins(fixture.app, fixture.operator, activityId)
-  const afterVerify = await api(fixture.app, 'GET', `/activities/${activityId}/rewards`, {
-    session: residents[0]!,
-  })
-  const verifiedState = teamRewardStateSchema.parse(await afterVerify.json())
-  assert.equal(verifiedState.requirement.checkinsValid, 3)
-  assert.equal(verifiedState.eligible, true)
-  assert.equal(verifiedState.claimableByMe, true, 'the leader may claim a leader-only prize')
-  assert.equal(verifiedState.unavailableReason, null)
+  const qualified = teamRewardStateSchema.parse(await (await api(fixture.app, 'GET', `/activities/${activityId}/rewards`, { session: residents[0]! })).json())
+  assert.equal(qualified.requirement.checkinsValid, 3)
+  assert.equal(qualified.eligible, true)
+  assert.equal(qualified.claimableByMe, true)
+  assert.equal(qualified.unavailableReason, null)
+  const all = await adminCheckins(fixture.app, fixture.operator, activityId)
+  assert.equal(all.counts.valid, 3)
+  assert.ok(all.items.every(row => row.verifiedAt === null && row.verifiedByStaffId === null))
+  const claim = await claimReward(fixture.app, residents[0]!, activityId)
+  assert.equal(claim.created, true)
+  assert.equal(claim.grant.status, 'granted')
 })
 
 test('claim issues one 10-character code; a repeat claim is idempotent and never re-issues a second grant', async () => {
@@ -744,6 +750,23 @@ test('redeem is exactly once; forged, superseded and cross-community codes are r
   })
   await expectError(malformed, 400, API_ERROR_CODES.invalidRequest, 'malformed code')
 
+  // Preview is read-only, scope checked, and not itself a redemption.
+  const noStaff = await api(app, 'POST', '/rewards/redeem/preview', { session: residents[0]!, body: { code } })
+  await expectError(noStaff, 401, API_ERROR_CODES.unauthorized, 'resident cannot inspect staff redemption')
+  const previewDenied = await api(app, 'POST', '/rewards/redeem/preview', { session: fixture.otherGrid, body: { code } })
+  await expectError(previewDenied, 403, API_ERROR_CODES.forbidden, 'preview outside assigned community')
+  const forgedPreview = await api(app, 'POST', '/rewards/redeem/preview', { session: fixture.grid, body: { code: 'ZZZZZZZZZZ' } })
+  await expectError(forgedPreview, 404, API_ERROR_CODES.redemptionCodeInvalid, 'unknown preview code')
+  const preview = await api(app, 'POST', '/rewards/redeem/preview', { session: fixture.grid, body: { code } })
+  assert.equal(preview.status, 200)
+  const details = rewardRedeemPreviewSchema.parse(await preview.json())
+  assert.equal(details.quantity, 1)
+  assert.equal(details.activityId, activityId)
+  assert.equal(details.recipientDisplayName, '居民甲')
+  assert.equal(details.maskedCode.slice(-4), code.slice(-4))
+  const beforeRedeem = await api(app, 'GET', `/admin/activities/${activityId}/rewards`, { session: fixture.operator })
+  assert.equal(adminActivityRewardOverviewSchema.parse(await beforeRedeem.json()).counts.grantsRedeemed, 0)
+
   // The assigned grid worker of the activity's community may redeem.
   const redeemed = await api(app, 'POST', '/rewards/redeem', {
     session: fixture.grid,
@@ -763,6 +786,8 @@ test('redeem is exactly once; forged, superseded and cross-community codes are r
     body: { code },
   })
   await expectError(repeated, 409, API_ERROR_CODES.rewardAlreadyRedeemed, 'repeat redemption')
+  const consumedPreview = await api(app, 'POST', '/rewards/redeem/preview', { session: fixture.grid, body: { code } })
+  await expectError(consumedPreview, 409, API_ERROR_CODES.rewardAlreadyRedeemed, 'already redeemed preview')
 
   const overview = await api(app, 'GET', `/admin/activities/${activityId}/rewards`, {
     session: fixture.operator,

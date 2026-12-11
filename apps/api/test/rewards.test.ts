@@ -274,7 +274,7 @@ function expectRewardError(fn: () => unknown, status: number, code: string): Rew
 /* Check-in                                                                   */
 /* -------------------------------------------------------------------------- */
 
-test('a resident self check-in is unverified and never counts towards the reward', () => {
+test('a resident self check-in counts without fabricating verification', () => {
   const world = createWorld()
   try {
     const result = recordCheckin(world.db, {
@@ -285,14 +285,14 @@ test('a resident self check-in is unverified and never counts towards the reward
     assert.equal(result.created, true)
     assert.equal(result.checkin.status, 'valid')
     assert.equal(result.checkin.verifiedAt, null, 'a self-reported check-in is not verified')
-    assert.equal(result.state.countsForReward, false)
+    assert.equal(result.state.countsForReward, true)
 
     const state = getTeamRewardState(world.db, {
       activityId: world.activityId,
       userId: world.leader,
       now: IN_WINDOW,
     })
-    assert.equal(state.requirement.checkinsValid, 0)
+    assert.equal(state.requirement.checkinsValid, 1)
     assert.equal(state.eligible, false)
     assert.equal(state.unavailableReason, 'checkin_incomplete')
   } finally {

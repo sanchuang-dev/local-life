@@ -3,6 +3,7 @@ import type { Hono } from 'hono'
 
 import {
   API_ERROR_CODES,
+  COMMUNITY_OPERATOR_CONTACT_ROUTES,
   RESIDENT_COMMUNITY_ROUTES,
   confirmResidentCommunityRequestSchema,
   confirmResidentCommunityResponseSchema,
@@ -18,6 +19,7 @@ import {
   confirmResidentCommunity,
   getResidentCommunityStatus,
 } from './service.js'
+import { getResidentOperatorContact, getResidentOperatorContactImage } from '../communities/operator-contact.js'
 
 export interface ResidentCommunityRouteDeps {
   db: AppDatabase
@@ -30,9 +32,10 @@ export interface ResidentCommunityRouteDeps {
 /**
  * Registers the resident permanent-community HTTP surface (#171 LL-IDENTITY-001).
  *
- * Two routes only, and deliberately no more:
- *   GET  /resident-community/status   → the one read behind 未绑定/已确认/待核查/冲突
- *   POST /resident-community/confirm  → the resident's one-shot explicit confirmation
+ * Three resident reads/writes:
+ *   GET  /resident-community/status            → the one read behind 未绑定/已确认/待核查/冲突
+ *   GET  /resident-community/operator-contact  → the bound community's configured operator QR, if usable
+ *   POST /resident-community/confirm           → the resident's one-shot explicit confirmation
  *
  * There is no update, rebind, unbind or delete route: a confirmed community is
  * permanent for the resident surface. Changing it is a separately approved,
@@ -77,6 +80,26 @@ export function registerResidentCommunityRoutes(
     } catch (error) {
       return failWithResidentCommunityError(c, error)
     }
+  })
+
+  app.get(COMMUNITY_OPERATOR_CONTACT_ROUTES.resident, (c) => {
+    const session = requireSession(c)
+    if (session instanceof Response) return session
+    c.header('Cache-Control', 'no-store')
+    return c.json(getResidentOperatorContact(db, session.userId))
+  })
+
+  app.get(COMMUNITY_OPERATOR_CONTACT_ROUTES.residentImage, (c) => {
+    c.header('Cache-Control', 'private, no-store')
+    const session = requireSession(c)
+    if (session instanceof Response) return session
+    const image = getResidentOperatorContactImage(db, session.userId)
+    if (!image) return fail(c, 404, API_ERROR_CODES.notFound, '二维码不可用')
+    return new Response(new Uint8Array(image.bytes), { headers: {
+      'Content-Type': image.mime,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    } })
   })
 
   app.post(RESIDENT_COMMUNITY_ROUTES.confirm, async (c) => {

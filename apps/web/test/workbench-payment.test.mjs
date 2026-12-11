@@ -17,3 +17,8 @@ test('in-flight payments never appear as pending manual verification', () => {
   assert.equal(workbenchOrderStatus({status: 'pending_review', payment: null}), null)
   assert.equal(workbenchOrderStatus({status: 'online_completed', payment: {simulated: true}}).label, '模拟交易')
 })
+
+test('staff sees server-projected expiry and cancellation',()=>{
+  assert.equal(workbenchOrderStatus({status:'registered',expiryPending:true,payment:{status:'pending'}}).label,'支付确认中')
+  assert.equal(workbenchOrderStatus({status:'cancelled',cancellationReason:'expiry',payment:{status:'closed'}}).label,'到期取消')
+})

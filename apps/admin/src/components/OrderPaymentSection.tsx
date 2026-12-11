@@ -278,8 +278,8 @@ export function OrderPaymentSection({ order }: { order: AdminLocalOrderDetail })
         </Space>
         {!hasCompletion && latestIntent ? (
           <Space wrap size={6}>
-            <Tag color={PAYMENT_STATUS_LABELS[latestIntent.status] === '待支付' ? 'blue' : 'gold'}>
-              {PAYMENT_STATUS_LABELS[latestIntent.status]}
+            <Tag color={order.expiryPending ? 'gold' : PAYMENT_STATUS_LABELS[latestIntent.status] === '待支付' ? 'blue' : 'gold'}>
+              {order.expiryPending ? '支付到期 · 待确认' : PAYMENT_STATUS_LABELS[latestIntent.status]}
             </Tag>
             <span>{latestIntent.channel ? CHANNEL_LABELS[latestIntent.channel] : '零元券单'}</span>
             <span>应付 {formatPrice(latestIntent.netPayableCents)}</span>

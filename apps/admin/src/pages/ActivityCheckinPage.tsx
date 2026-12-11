@@ -41,7 +41,6 @@ import {
   listActivityCheckins,
   revokeCheckin,
   revokeRewardGrant,
-  verifyCheckin,
 } from '../services/rewards'
 import type { AuthenticatedSession } from '../services/auth'
 import './activities.css'
@@ -57,12 +56,12 @@ import './activities.css'
  */
 
 const STATUS_META: Record<RewardGrantStatus, { label: string; color: string }> = {
-  granted: { label: '已发放待核销', color: 'blue' },
-  redeemed: { label: '已核销', color: 'green' },
+  granted: { label: '待发放', color: 'blue' },
+  redeemed: { label: '已发放', color: 'green' },
   revoked: { label: '已撤销', color: 'red' },
   expired: { label: '已过期', color: 'default' },
   disputed: { label: '争议中', color: 'orange' },
-  reversed: { label: '已反转', color: 'purple' },
+  reversed: { label: '已冲正', color: 'purple' },
 }
 
 const DATE_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
@@ -122,7 +121,7 @@ export function ActivityCheckinPage() {
       <div className="page">
         <PageHeader
           title="报名与核销"
-          description="核销与奖励履约仅对管理员与运营员开放；网格员请使用移动端工作台的现场核验入口。"
+          description="核销与奖励履约仅对管理员与运营员开放。"
           status={<Tag>无权限</Tag>}
         />
         <div className="page-stack">
@@ -217,7 +216,6 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
     return () => controller.abort()
   }, [activityId, reloadToken])
 
-  const selectedActivity = activities.find((item) => item.id === activityId) ?? null
   const planConfigured = overview?.planConfigured === true
 
   const runAction = async (key: string, action: () => Promise<unknown>, success: string) => {
@@ -266,32 +264,21 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
     if (ok) setReasonAction(null)
   }
 
-  const verify = (checkin: ActivityCheckin) => {
-    if (!activityId) return
-    void runAction(
-      `verify:${checkin.id}`,
-      () => verifyCheckin(session.csrfToken, activityId, checkin.id),
-      '已核验，该签到计入奖励进度',
-    )
-  }
-
   const tabItems = [
     {
       key: 'checkins',
-      label: `签到核验${checkins ? `（${checkins.counts.pendingVerification} 待核验）` : ''}`,
+      label: '签到记录',
       children: (
         <CheckinTable
           checkins={checkins}
           loading={loading}
-          busyKey={busyKey}
-          onVerify={verify}
           onRevoke={(checkin) => setReasonAction({ kind: 'revoke-checkin', checkin })}
         />
       ),
     },
     {
       key: 'grants',
-      label: `奖励列表${overview ? `（${overview.counts.grantsTotal}）` : ''}`,
+      label: `礼品领取${overview ? `（${overview.counts.grantsTotal}）` : ''}`,
       children: (
         <GrantTable
           overview={overview}
@@ -328,7 +315,7 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
     <div className="page">
       <PageHeader
         title="报名与核销"
-        description="真实签到核验、团队奖励资格、奖品库存与预算、一次性核销凭据与追加式争议审计。奖励计划来自发布时冻结的规则版本。"
+        description="签到记录、奖励领取与礼品核销。"
       />
 
       <div className="page-stack">
@@ -352,7 +339,7 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
             <Select
               showSearch
               optionFilterProp="label"
-              style={{ minWidth: 320, maxWidth: '100%' }}
+              style={{ width: 320, maxWidth: '100%' }}
               loading={activitiesLoading}
               placeholder={activitiesLoading ? '正在读取活动…' : '选择活动'}
               value={activityId ?? undefined}
@@ -404,7 +391,7 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
         ) : null}
 
         {!activityId && !loading && !activitiesLoading && activities.length === 0 ? (
-          <Empty description="当前授权社区内没有可核销的活动。活动发布后才会冻结奖励规则。" />
+          <Empty description="当前没有可查看的活动。" />
         ) : null}
 
         {loading && !overview ? (
@@ -420,7 +407,7 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
                 type="warning"
                 showIcon
                 title="该活动未配置奖励计划"
-                description="冻结快照里没有 rewardPlan，因此签到、达标、领奖与核销的正式入口都不可用（不会回退读取活动表里的可变字段）。请管理员在活动草稿阶段补齐奖励计划后重新发布。"
+                description="本活动未开放签到奖励。"
               />
             ) : (
               <>
@@ -435,11 +422,6 @@ function CheckinConsole({ session }: { session: AuthenticatedSession }) {
           </>
         ) : null}
 
-        {selectedActivity ? (
-          <Typography.Text type="secondary">
-            当前活动：{selectedActivity.title}（{selectedActivity.community.name}）
-          </Typography.Text>
-        ) : null}
       </div>
 
       <ReasonModal
@@ -460,16 +442,15 @@ function OverviewStats({ overview }: { overview: AdminActivityRewardOverview }) 
         <Card size="small">
           <Statistic title="有效签到" value={overview.counts.checkinsValid} suffix="条" />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            已核验 {overview.counts.checkinsVerified} · 待核验{' '}
-            {overview.counts.checkinsPendingVerification}
+            已撤销 {overview.counts.checkinsRevoked}
           </Typography.Text>
         </Card>
       </Col>
       <Col xs={12} md={6}>
         <Card size="small">
-          <Statistic title="已发放奖励" value={overview.counts.grantsTotal} suffix="份" />
+          <Statistic title="待发放奖励" value={overview.counts.grantsGranted} suffix="团" />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            已核销 {overview.counts.grantsRedeemed} · 争议 {overview.counts.grantsDisputed}
+            已发放 {overview.counts.grantsRedeemed} 团 · 争议 {overview.counts.grantsDisputed}
           </Typography.Text>
         </Card>
       </Col>
@@ -537,7 +518,7 @@ function PlanCard({ overview }: { overview: AdminActivityRewardOverview }) {
         </Typography.Paragraph>
       ) : null}
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        资格 = 团队满 3 席 + 该团成员 3 条<strong>已核验</strong>签到；自助签到未核验前不计入。
+        三名团员均签到即可达标。
       </Typography.Text>
     </Card>
   )
@@ -546,14 +527,10 @@ function PlanCard({ overview }: { overview: AdminActivityRewardOverview }) {
 function CheckinTable({
   checkins,
   loading,
-  busyKey,
-  onVerify,
   onRevoke,
 }: {
   checkins: AdminActivityCheckinList | null
   loading: boolean
-  busyKey: string | null
-  onVerify: (checkin: ActivityCheckin) => void
   onRevoke: (checkin: ActivityCheckin) => void
 }) {
   const columns: ColumnsType<ActivityCheckin> = [
@@ -582,14 +559,12 @@ function CheckinTable({
       render: (_, row) =>
         row.status === 'revoked' ? (
           <Tag color="red">已撤销</Tag>
-        ) : row.verifiedAt === null ? (
-          <Tag color="orange">待核验</Tag>
         ) : (
-          <Tag color="green">已核验</Tag>
+          <Tag color="green">已签到</Tag>
         ),
     },
     {
-      title: '核验 / 撤销信息',
+      title: '历史核验 / 撤销',
       key: 'audit',
       render: (_, row) =>
         row.status === 'revoked' ? (
@@ -598,11 +573,11 @@ function CheckinTable({
           </Typography.Text>
         ) : row.verifiedAt ? (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {formatDateTime(row.verifiedAt)}
+            现场核验 {formatDateTime(row.verifiedAt)}
           </Typography.Text>
         ) : (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            未核验不计入奖励进度
+            —
           </Typography.Text>
         ),
     },
@@ -615,16 +590,6 @@ function CheckinTable({
           <Typography.Text type="secondary">—</Typography.Text>
         ) : (
           <Space size={4} wrap>
-            {row.verifiedAt === null ? (
-              <Button
-                size="small"
-                type="primary"
-                loading={busyKey === `verify:${row.id}`}
-                onClick={() => onVerify(row)}
-              >
-                核验
-              </Button>
-            ) : null}
             <Button size="small" danger onClick={() => onRevoke(row)}>
               撤销
             </Button>
@@ -664,7 +629,7 @@ function GrantTable({
 }) {
   if (!planConfigured) {
     return (
-      <Empty description="未配置奖励计划，没有正式奖励记录。居民端只会看到「奖励未配置」。" />
+      <Empty description="暂无奖励记录。" />
     )
   }
 
@@ -694,7 +659,7 @@ function GrantTable({
             </Typography.Text>
           </Space>
         ) : (
-          <Tag>团员共享</Tag>
+          <Typography.Text>{row.grant.recipientDisplayName ?? '未记录'}</Typography.Text>
         ),
     },
     {
@@ -710,7 +675,7 @@ function GrantTable({
       ),
     },
     {
-      title: '授予时间',
+      title: '领码时间',
       key: 'grantedAt',
       render: (_, row) => formatDateTime(row.grant.grantedAt),
     },
@@ -764,7 +729,7 @@ function GrantTable({
       dataSource={overview?.grants ?? []}
       pagination={false}
       scroll={{ x: 'max-content' }}
-      locale={{ emptyText: <Empty description="还没有奖励授予记录" /> }}
+      locale={{ emptyText: <Empty description="暂无奖励领取记录" /> }}
     />
   )
 }
@@ -839,7 +804,7 @@ function RedemptionTable({
   return (
     <Space orientation="vertical" size={8} style={{ width: '100%' }}>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        凭据只保存 sha256 哈希，明文仅在居民领取的那一次响应里出现；这里只显示尾号用于核对纸券。
+        核销记录仅显示核销码尾号。
       </Typography.Text>
       <Table<AdminActivityRewardGrantRow>
         size="small"
@@ -968,7 +933,7 @@ function ExceptionPanel({
         type="info"
         showIcon
         title="争议与撤销都是追加式记录"
-        description="每条处理都会新增一条审计记录；已核销数量不会因为反转而回退，账面以追加的争议/事件行说明差异。"
+        description="异常处理会保留历史记录，已发放礼品不会自动退回库存。"
       />
 
       <div>

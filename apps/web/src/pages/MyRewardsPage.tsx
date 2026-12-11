@@ -18,10 +18,10 @@ import {
   formatCents,
   formatRewardDateTime,
   grantRecipientText,
-  grantStatusLabels,
   rewardBucketClasses,
   rewardBucketDetail,
   rewardBucketLabels,
+  rewardStateLabel,
   type RewardBucket,
 } from '../components/activity/rewardLabels'
 import {
@@ -119,7 +119,7 @@ export function MyRewardsPage() {
         backLabel={backLabel}
         icon={Wallet}
         title="我的奖励"
-        subtitle="奖励 · 领取凭据 · 消费券状态"
+        subtitle="礼品、消费券与抽奖奖励"
       />
 
       {wallet.state.status === 'ready' && entries.length > 0 ? (
@@ -347,7 +347,7 @@ function RewardWalletCard({ entry }: { entry: RewardWalletEntry }) {
             rewardBucketClasses[entry.bucket]
           }`}
         >
-          {rewardBucketLabels[entry.bucket]}
+          {rewardStateLabel(reward)}
         </span>
       </div>
 
@@ -372,24 +372,18 @@ function RewardWalletCard({ entry }: { entry: RewardWalletEntry }) {
       {grant ? (
         <dl className="mt-2.5 space-y-1 text-[11px] leading-[18px] text-slate-400">
           <div className="flex justify-between gap-3">
-            <dt>奖励状态</dt>
-            <dd className="text-right font-semibold text-slate-600">
-              {grantStatusLabels[grant.status]}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-3">
             <dt>领取人</dt>
             <dd className="text-right font-semibold text-slate-600">{grantRecipientText(grant)}</dd>
           </div>
           <div className="flex justify-between gap-3">
-            <dt>发放时间</dt>
+            <dt>领码时间</dt>
             <dd className="text-right font-semibold text-slate-600">
               {formatRewardDateTime(grant.grantedAt)}
             </dd>
           </div>
           {grant.redeemedAt ? (
             <div className="flex justify-between gap-3">
-              <dt>核销时间</dt>
+              <dt>领取时间</dt>
               <dd className="text-right font-semibold text-slate-600">
                 {formatRewardDateTime(grant.redeemedAt)}
               </dd>
@@ -403,7 +397,7 @@ function RewardWalletCard({ entry }: { entry: RewardWalletEntry }) {
         state={{ from: '/me/rewards' }}
         className="mt-3 flex min-h-[44px] items-center justify-center rounded-xl bg-[#f2f7f4] px-3 text-[13px] font-semibold text-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
       >
-        查看活动与团队进度
+        查看活动
       </Link>
     </li>
   )

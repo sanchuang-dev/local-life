@@ -26,6 +26,16 @@
 .community-home__nearby small{color:#748a7e;font-size:11px}
 .community-home__activities{margin-top:24px}
 .community-home__section-heading{margin-bottom:18px}
+.community-home__activity-content{position:relative}
+.community-home__activity-content[data-benefit=true]>.community-home__status,.community-home__activity-content[data-benefit=true]>[role=status]{min-height:116px;padding-right:78px;border-radius:var(--app-radius-card);background:#fff}
+.community-home__activity-content[data-benefit=true] .community-home__activity-card:first-child .community-home__activity-top{padding-right:64px}
+.community-home__activity-content[data-benefit=true] .community-home__activity-card:first-child .community-home__activity-top>svg{display:none}
+.community-home__activity-content[data-benefit=true] .community-home__activity-card:first-child .community-home__activity-info>strong{padding-right:44px}
+.community-home__activity-content[data-benefit=true] .community-home__activity-card:first-child .community-home__summary{padding-right:24px}
+.community-home__benefit-corner{position:absolute;inset:0 0 auto auto;isolation:isolate;z-index:1;width:76px;height:76px;overflow:hidden;border:0;clip-path:polygon(0 0,100% 0,100% 100%);border-radius:0 var(--app-radius-card) 0 0;background:transparent;color:#76501e;cursor:pointer}
+.community-home__benefit-corner::before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(145deg,#ffe8b2,#e4b45a);clip-path:polygon(0 0,100% 0,100% 100%)}
+.community-home__benefit-corner-label{position:absolute;top:18px;right:-15px;display:flex;width:90px;align-items:center;justify-content:center;gap:3px;transform:rotate(45deg);font-size:11px;font-weight:780;line-height:18px;white-space:nowrap}
+.community-home__benefit-corner:active::before{background:#e8b34f}
 .community-home__section-heading h2{display:flex;align-items:center;gap:9px;margin:0;color:#1b332b;font-size:21px;font-weight:800;line-height:1.45}
 .community-home__section-heading h2:before{content:'';width:4px;height:22px;flex:none;border-radius:999px;background:#158467}
 .community-home__section-heading p{margin:6px 0 0;color:#6c8074;font-size:13px;line-height:1.55}
