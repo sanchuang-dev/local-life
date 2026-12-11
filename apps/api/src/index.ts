@@ -5,6 +5,7 @@ import { createApp } from './app.js'
 import { legacyWechatEnvVars, loadConfig, type ApiConfig } from './config.js'
 import { createDatabase } from './db/client.js'
 import { logEvent } from './log.js'
+import { startOrderExpiryScheduler } from './local/order-expiry.js'
 
 function start(): void {
   let config: ApiConfig
@@ -55,11 +56,14 @@ function start(): void {
     },
   )
 
+  const stopOrderExpiry = startOrderExpiryScheduler(database.db, config)
   const shutdown = (signal: NodeJS.Signals): void => {
     logEvent('server.shutting_down', { signal })
     const forceExit = setTimeout(() => process.exit(1), 5_000)
     forceExit.unref()
-    server.close(() => {
+    const stopping = stopOrderExpiry()
+    server.close(async () => {
+      await stopping
       clearTimeout(forceExit)
       database.sqlite.close()
       process.exit(0)

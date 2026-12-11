@@ -16,6 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   LOCAL_ORDER_STATUS_TRANSITIONS,
+  localOrderCancellationLabels,
   type AdminLocalOrderDetail,
   type LocalOrderEvent,
   type LocalOrderStatus,
@@ -530,7 +531,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
       title: '状态',
       render: (_value, row) => (
         <Tag color={ORDER_STATUS_META[row.status].color}>
-          {ORDER_STATUS_META[row.status].label}
+          {row.status === 'cancelled' && row.cancellationReason ? localOrderCancellationLabels[row.cancellationReason] : ORDER_STATUS_META[row.status].label}
         </Tag>
       ),
     },
@@ -551,10 +552,10 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
         return (
           <Space orientation="vertical" size={2}>
             <Space wrap size={4}>
-              <Tag color={zeroAmount ? 'cyan' : PAYMENT_STATUS_META[payment.status].color}>
+              <Tag color={zeroAmount ? 'cyan' : row.expiryPending ? 'gold' : PAYMENT_STATUS_META[payment.status].color}>
                 {zeroAmount
                   ? '零元券单已完成（无现金）'
-                  : PAYMENT_STATUS_META[payment.status].label}
+                  : (row.expiryPending ? '支付到期 · 待确认' : PAYMENT_STATUS_META[payment.status].label)}
               </Tag>
               {!zeroAmount && payment.simulated ? (
                 <Tag color="purple">模拟/测试</Tag>
@@ -689,7 +690,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
               <Space wrap>
                 <Typography.Text strong>{row.snapshot.productName}</Typography.Text>
                 <Tag color={ORDER_STATUS_META[row.status].color}>
-                  {ORDER_STATUS_META[row.status].label}
+                  {row.status === 'cancelled' && row.cancellationReason ? localOrderCancellationLabels[row.cancellationReason] : ORDER_STATUS_META[row.status].label}
                 </Tag>
               </Space>
               <Typography.Text type="secondary">
@@ -703,7 +704,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
                 {row.payment
                   ? row.payment.channel === null
                     ? '零元券单已完成（无现金）'
-                    : `${CHANNEL_LABELS[row.payment.channel]} · ${PAYMENT_STATUS_META[row.payment.status].label}${row.payment.simulated ? '（测试）' : ''}`
+                    : `${CHANNEL_LABELS[row.payment.channel]} · ${(row.expiryPending ? '支付到期 · 待确认' : PAYMENT_STATUS_META[row.payment.status].label)}${row.payment.simulated ? '（测试）' : ''}`
                   : '未发起在线支付'}
               </Typography.Text>
               <Typography.Text type="secondary">
@@ -746,7 +747,7 @@ function OrderConsole({ session }: { session: AuthenticatedSession }) {
               <Descriptions size="small" column={1} bordered>
                 <Descriptions.Item label="状态">
                   <Tag color={ORDER_STATUS_META[detail.status].color}>
-                    {ORDER_STATUS_META[detail.status].label}
+                    {detail.status === 'cancelled' && detail.cancellationReason ? localOrderCancellationLabels[detail.cancellationReason] : ORDER_STATUS_META[detail.status].label}
                   </Tag>
                 </Descriptions.Item>
                 <Descriptions.Item label="商品明细">

@@ -1980,7 +1980,12 @@ export const localOrderPaymentSummarySchema = z.strictObject({
 })
 export type LocalOrderPaymentSummary = z.infer<typeof localOrderPaymentSummarySchema>
 
+export const localOrderCancellationReasonSchema = z.enum(['resident', 'expiry'])
+export const localOrderCancellationLabels = { resident: '主动取消', expiry: '到期取消' } as const
 export const localOrderSummarySchema = z.object({
+  cancellationReason: localOrderCancellationReasonSchema.nullable().optional(),
+  /** Due payment awaiting trusted resolution or the order cancellation commit. */
+  expiryPending: z.boolean().optional(),
   id: z.string().uuid(),
   community: authCommunitySchema,
   resident: crmUserRefSchema,
@@ -2011,7 +2016,7 @@ export const localOrderEventSchema = z.object({
   event: localOrderEventTypeSchema,
   fromStatus: localOrderStatusSchema.nullable(),
   toStatus: localOrderStatusSchema.nullable(),
-  /** Server-resolved actor; null only if the account was removed. */
+  /** Server-resolved actor; null for system actions or a removed account. */
   actor: crmUserRefSchema.nullable(),
   actorStaff: crmStaffRefSchema.nullable(),
   note: z.string().nullable(),

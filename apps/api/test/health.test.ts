@@ -95,5 +95,12 @@ test('loadConfig applies explicit local defaults and keeps dev login disabled', 
     webBaseUrl: 'http://localhost:5173/local-life/',
     authDevEnabled: false,
     paymentMockEnabled: false,
+    orderExpiryEnabled: false,
   })
+})
+
+test('order expiry is opt-in and rejects invalid environment values', () => {
+  assert.equal(loadConfig({ ORDER_EXPIRY_ENABLED: 'true' }).orderExpiryEnabled, true)
+  assert.equal(loadConfig({ ORDER_EXPIRY_ENABLED: 'false' }).orderExpiryEnabled, false)
+  assert.throws(() => loadConfig({ ORDER_EXPIRY_ENABLED: 'yes' }), ConfigError)
 })

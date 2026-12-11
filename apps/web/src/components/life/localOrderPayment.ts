@@ -1,3 +1,4 @@
+import { localOrderCancellationLabels } from '@sanchuang-dev/local-life-contracts'
 import type {
   LocalOrderDetail,
   LocalOrderPaymentSummary,
@@ -10,7 +11,7 @@ import {
   localOrderStatusTone,
 } from './localOrderLabels.ts'
 
-type PaymentOrder = Pick<LocalOrderSummary, 'status' | 'snapshot' | 'payment'>
+type PaymentOrder = Pick<LocalOrderSummary, 'status' | 'snapshot' | 'payment' | 'cancellationReason' | 'expiryPending'>
 type DetailOrder = Pick<LocalOrderDetail, 'status' | 'snapshot' | 'payment' | 'onlineCompletion'>
 
 export type LocalOrderPaymentKind =
@@ -73,15 +74,15 @@ export function localOrderPaymentDisplay(order: PaymentOrder): LocalOrderPayment
   // A paid/confirming channel fact is never presented as an order completion
   // until the order itself is online_completed. Even if the order is cancelled,
   // this stays a pending/manual-review message rather than a success claim.
-  if (payment?.status === 'confirming' || payment?.status === 'paid') {
+  if (order.expiryPending || payment?.status === 'confirming' || payment?.status === 'paid') {
     return {
       kind: 'confirming',
       label: '支付确认中',
       tone: 'amber',
       description:
-        payment.status === 'paid'
+        payment?.status === 'paid'
           ? '已收到付款，正在确认订单。请勿重复付款。'
-          : '支付结果待确认，请勿重复付款。',
+          : order.expiryPending ? '支付已到期，等待渠道确认，请勿重复付款。' : '支付结果待确认，请勿重复付款。',
       payment,
     }
   }
@@ -92,7 +93,7 @@ export function localOrderPaymentDisplay(order: PaymentOrder): LocalOrderPayment
   if (order.status === 'cancelled' || order.status === 'rejected') {
     return {
       kind: 'manual',
-      label: localOrderStatusLabels[order.status],
+      label: order.status === 'cancelled' && order.cancellationReason ? localOrderCancellationLabels[order.cancellationReason] : localOrderStatusLabels[order.status],
       tone: localOrderStatusTone(order.status),
       description: localOrderStatusDescriptions[order.status],
       payment,
