@@ -30,6 +30,7 @@ import {
 import type { AppDatabase } from '../db/client.js'
 import {
   activities,
+  auditLogs,
   activityParticipations,
   activityTeams,
   communities,
@@ -204,6 +205,8 @@ interface RefMaps {
   staff: ReturnType<typeof staffRefMap>
   activities: ReturnType<typeof activityRefMap>
   payments: Map<string, typeof paymentIntents.$inferSelect>
+  cancellations: Map<string, 'resident' | 'expiry'>
+  expiryClaims: Set<string>
 }
 
 function latestPaymentMap(
@@ -223,7 +226,27 @@ function latestPaymentMap(
 }
 
 function refMaps(db: AppDatabase, rows: OrderRow[], events: Array<typeof localOrderEvents.$inferSelect> = []): RefMaps {
+  const cancellations = new Map<string, 'resident' | 'expiry'>()
+  const ids = rows.filter(row => row.status === 'cancelled').map(row => row.id)
+  if (ids.length) {
+    const audits = db.select({targetId:auditLogs.targetId,event:auditLogs.event}).from(auditLogs)
+      .where(and(inArray(auditLogs.targetId,ids),inArray(auditLogs.event,['local_order.cancelled_by_resident','local_order.cancelled_by_expiry']))).all()
+    for (const audit of audits) if (audit.targetId) cancellations.set(audit.targetId,audit.event === 'local_order.cancelled_by_expiry' ? 'expiry' : 'resident')
+  }
+  const payments = latestPaymentMap(db, rows.map(row => row.id))
+  const expiryClaims = new Set<string>()
+  const terminalIds = rows.filter(row => row.status === 'registered' && row.recordSource === 'resident')
+    .map(row => payments.get(row.id))
+    .filter(payment => payment && ['closed','failed'].includes(payment.status)).map(payment => payment!.id)
+  if (terminalIds.length) {
+    for (const audit of db.select({targetId:auditLogs.targetId}).from(auditLogs)
+      .where(and(inArray(auditLogs.targetId,terminalIds),eq(auditLogs.event,'local_order.expiry_attempt'))).all()) {
+      if (audit.targetId) expiryClaims.add(audit.targetId)
+    }
+  }
   return {
+    cancellations,
+    expiryClaims,
     users: userRefMap(db, [
       ...rows.map((row) => row.residentUserId),
       ...rows.map((row) => row.verifiedByUserId),
@@ -235,7 +258,7 @@ function refMaps(db: AppDatabase, rows: OrderRow[], events: Array<typeof localOr
       ...events.map((row) => row.actorStaffId),
     ]),
     activities: activityRefMap(db, rows.map((row) => row.sourceActivityId)),
-    payments: latestPaymentMap(db, rows.map((row) => row.id)),
+    payments,
   }
 }
 
@@ -269,6 +292,9 @@ function toEvent(
 }
 
 function toSummary(row: OrderRow, maps: RefMaps): LocalOrderSummary {
+  const latestPayment = maps.payments.get(row.id)
+  const expiryPending = Boolean(latestPayment && latestPayment.expiresAt.getTime() <= Date.now() &&
+    (['pending','confirming'].includes(latestPayment.status) || (row.status === 'registered' && maps.expiryClaims.has(latestPayment.id))))
   return localOrderSummarySchema.parse({
     id: row.id,
     community: { id: row.communityId, name: row.communityName },
@@ -287,6 +313,8 @@ function toSummary(row: OrderRow, maps: RefMaps): LocalOrderSummary {
       netPayableCents: row.totalCents - row.couponDiscountCents,
     },
     status: row.status,
+    cancellationReason: maps.cancellations.get(row.id) ?? null,
+    expiryPending,
     recordSource: row.recordSource,
     createdByStaff: staffRef(maps.staff, row.createdByStaffId),
     attributedStaff: staffRef(maps.staff, row.attributedStaffId),
