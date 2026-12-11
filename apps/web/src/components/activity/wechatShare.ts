@@ -24,6 +24,9 @@ export type WechatShareActivity = Pick<PublicActivityDetail, 'title' | 'summary'
     | null
 }
 
+export type WechatShareTrace = (stage: string, result?: unknown) => void
+type ShareCallbacks = { success?: (result: unknown) => void; fail?: (result: unknown) => void }
+
 export interface WechatSdk {
   config(config: {
     debug: false
@@ -35,8 +38,8 @@ export interface WechatSdk {
   }): void
   ready(callback: () => void): void
   error(callback: (error: unknown) => void): void
-  updateAppMessageShareData(data: WechatShareData & { fail?: () => void }): void
-  updateTimelineShareData(data: Omit<WechatShareData, 'desc'> & { fail?: () => void }): void
+  updateAppMessageShareData(data: WechatShareData & ShareCallbacks): void
+  updateTimelineShareData(data: Omit<WechatShareData, 'desc'> & ShareCallbacks): void
 }
 
 export function isWechatBrowser(userAgent: string): boolean {
@@ -126,49 +129,83 @@ export function configureWechatActivityShare(
   data: WechatShareData,
   isCurrent: () => boolean,
   onError: () => void,
+  trace: WechatShareTrace = () => {},
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    const timer = window.setTimeout(() => {
-      if (isCurrent()) reject(new Error('WeChat JS-SDK ready timeout'))
-      else resolve()
-    }, 10_000)
-    const fail = () => {
-      if (!isCurrent()) return
+    let settled = false
+    let ready = false
+    const pending = new Set(['friend', 'timeline'])
+    const failures: string[] = []
+    const finish = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve()
+    }
+    const fail = (stage: string, result: unknown) => {
+      if (settled) return
+      if (!isCurrent()) { finish(); return }
+      trace(stage, result)
+      settled = true
       clearTimeout(timer)
       onError()
-      reject(new Error('WeChat JS-SDK config or share registration failed'))
+      reject(new Error('WeChat JS-SDK: ' + stage))
     }
-
-    sdk.error(fail)
-    sdk.ready(() => {
-      if (!isCurrent()) {
-        clearTimeout(timer)
-        resolve()
-        return
+    const timer = window.setTimeout(() => fail(ready ? 'share.timeout:' + [...pending].join(',') : 'config.timeout', { errMsg: 'callback timeout' }), 10_000)
+    const complete = (name: string, outcome: 'success' | 'fail' | 'exception', result: unknown) => {
+      if (settled || !isCurrent() || !pending.has(name)) return
+      const stage = name + '.' + outcome
+      trace(stage, result)
+      pending.delete(name)
+      if (outcome !== 'success') failures.push(stage)
+      if (!pending.size) {
+        if (failures.length) {
+          settled = true
+          clearTimeout(timer)
+          onError()
+          reject(new Error('WeChat JS-SDK: ' + failures.join(', ')))
+        } else finish()
       }
+    }
+    const callbacks = (name: string): ShareCallbacks => ({
+      success: result => complete(name, 'success', result),
+      fail: result => complete(name, 'fail', result),
+    })
+    sdk.error(result => fail('config.error', result))
+    sdk.ready(() => {
+      if (settled) return
+      if (!isCurrent()) { finish(); return }
+      if (ready) return
+      ready = true
+      trace('config.ready')
       try {
-        // Timeline supports title/link/imgUrl; the friend card also has desc.
-        sdk.updateAppMessageShareData({ ...data, fail })
+        trace('friend.invoke')
+        sdk.updateAppMessageShareData({ ...data, ...callbacks('friend') })
+      } catch (error) {
+        complete('friend', 'exception', error)
+      }
+      if (settled || !isCurrent()) return
+      try {
+        trace('timeline.invoke')
         sdk.updateTimelineShareData({
           title: data.title,
           link: data.link,
           imgUrl: data.imgUrl,
-          fail,
+          ...callbacks('timeline'),
         })
-        clearTimeout(timer)
-        resolve()
-      } catch {
-        fail()
+      } catch (error) {
+        complete('timeline', 'exception', error)
       }
     })
     try {
+      trace('config.invoke')
       sdk.config({
         debug: false,
         ...signature,
         jsApiList: ['updateAppMessageShareData', 'updateTimelineShareData'],
       })
-    } catch {
-      fail()
+    } catch (error) {
+      fail('config.exception', error)
     }
   })
 }
